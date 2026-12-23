@@ -94,7 +94,7 @@ class FireDefinition(CFASTComponent):
            * - 2
              - ``HEIGHT``
              - m
-             - Flame height
+             - Height of the base of the fire
            * - 3
              - ``AREA``
              - m²
@@ -620,7 +620,7 @@ class Fire(CFASTComponent):
            * - 2
              - ``HEIGHT``
              - m
-             - Flame height
+             - Height of the base of the fire
            * - 3
              - ``AREA``
              - m²
@@ -661,7 +661,7 @@ class Fire(CFASTComponent):
     >>> fire_data = [
     ...     [0, 0, 0.5, 0.1, 0.01, 0.01, 0, 0, 0],      # t=0s, no heat release
     ...     [60, 100, 0.5, 0.5, 0.01, 0.01, 0, 0, 0],   # t=60s, 100 kW
-    ...     [300, 500, 1.0, 1.0, 0.01, 0.01, 0, 0, 0]   # t=300s, 500 kW peak
+    ...     [300, 500, 0.5, 1.0, 0.01, 0.01, 0, 0, 0]   # t=300s, 500 kW peak
     ... ]
     >>> fire = Fire(
     ...     id="FIRE1",
@@ -679,7 +679,7 @@ class Fire(CFASTComponent):
     >>> fire_data_dict = {
     ...     "TIME": [0, 60, 300],
     ...     "HRR": [0, 100, 500],
-    ...     "HEIGHT": [0.5, 0.5, 1.0],
+    ...     "HEIGHT": 0.5,
     ...     "AREA": [0.1, 0.5, 1.0],
     ...     "CO_YIELD": 0.01,
     ...     "SOOT_YIELD": 0.01,
@@ -704,7 +704,7 @@ class Fire(CFASTComponent):
     >>> fire_data_df = pd.DataFrame({
     ...     "TIME": [0, 60, 300],
     ...     "HRR": [0, 100, 500],
-    ...     "HEIGHT": [0.5, 0.5, 1.0],
+    ...     "HEIGHT": [0.5, 0.5, 0.5],
     ...     "AREA": [0.1, 0.5, 1.0],
     ...     "CO_YIELD": [0.01, 0.01, 0.01],
     ...     "SOOT_YIELD": [0.01, 0.01, 0.01],
