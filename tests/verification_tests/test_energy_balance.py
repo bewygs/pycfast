@@ -76,7 +76,6 @@ def test_sealed_test_simulation(tmp_path):
     ]
 
     file_name = tmp_path / f"{prefix}.in"
-    cfast_exe = "cfast"
     extra_arguments = ["-f"]
     model = CFASTModel(
         simulation_environment=simulation_env,
@@ -85,7 +84,6 @@ def test_sealed_test_simulation(tmp_path):
         wall_vents=[],
         mechanical_vents=[],
         fires=fires,
-        cfast_exe=cfast_exe,
         extra_arguments=extra_arguments,
         file_name=str(file_name),
     )
@@ -152,7 +150,6 @@ def test_sealed_test_2_layers_simulation(tmp_path):
     ]
 
     file_name = tmp_path / f"{prefix}.in"
-    cfast_exe = "cfast"
     extra_arguments = ["-f"]
     model = CFASTModel(
         simulation_environment=simulation_env,
@@ -161,7 +158,6 @@ def test_sealed_test_2_layers_simulation(tmp_path):
         wall_vents=[],
         mechanical_vents=[],
         fires=fires,
-        cfast_exe=cfast_exe,
         extra_arguments=extra_arguments,
         file_name=str(file_name),
     )

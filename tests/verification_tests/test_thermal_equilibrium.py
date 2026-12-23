@@ -69,7 +69,6 @@ def test_basic_tempequilib_simulation(tmp_path):
     ]
 
     file_name = tmp_path / f"{prefix}.in"
-    cfast_exe = "cfast"
     extra_arguments = ["-f"]
     model = CFASTModel(
         simulation_environment=simulation_env,
@@ -80,7 +79,6 @@ def test_basic_tempequilib_simulation(tmp_path):
         mechanical_vents=[],
         fires=[],
         devices=[],
-        cfast_exe=cfast_exe,
         extra_arguments=extra_arguments,
         file_name=str(file_name),
     )
@@ -151,7 +149,6 @@ def test_basic_tempequilib_window_simulation(tmp_path):
     ]
 
     file_name = tmp_path / f"{prefix}.in"
-    cfast_exe = "cfast"
     extra_arguments = ["-f"]
     model = CFASTModel(
         simulation_environment=simulation_env,
@@ -162,7 +159,6 @@ def test_basic_tempequilib_window_simulation(tmp_path):
         mechanical_vents=[],
         fires=[],
         devices=[],
-        cfast_exe=cfast_exe,
         extra_arguments=extra_arguments,
         file_name=str(file_name),
     )
@@ -233,7 +229,6 @@ def test_basic_tempequilib_window_elevation_simulation(tmp_path):
     ]
 
     file_name = tmp_path / f"{prefix}.in"
-    cfast_exe = "cfast"
     extra_arguments = ["-f"]
     model = CFASTModel(
         simulation_environment=simulation_env,
@@ -244,7 +239,6 @@ def test_basic_tempequilib_window_elevation_simulation(tmp_path):
         mechanical_vents=[],
         fires=[],
         devices=[],
-        cfast_exe=cfast_exe,
         extra_arguments=extra_arguments,
         file_name=str(file_name),
     )

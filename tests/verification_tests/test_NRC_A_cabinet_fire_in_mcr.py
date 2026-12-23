@@ -283,7 +283,6 @@ def test_cabinet_fire_in_mcr_simulation(tmp_path):
     ]
 
     file_name = tmp_path / f"{prefix}.in"
-    cfast_exe = "cfast"
     extra_arguments = ["-f"]
     model = CFASTModel(
         simulation_environment=simulation_env,
@@ -294,7 +293,6 @@ def test_cabinet_fire_in_mcr_simulation(tmp_path):
         mechanical_vents=mechanical_vents,
         fires=fires,
         devices=devices,
-        cfast_exe=cfast_exe,
         extra_arguments=extra_arguments,
         file_name=str(file_name),
     )
@@ -438,7 +436,6 @@ def test_cabinet_fire_in_mcr_no_ventilation_simulation(tmp_path):
     ]
 
     file_name = tmp_path / f"{prefix}.in"
-    cfast_exe = "cfast"
     extra_arguments = ["-f"]
     model = CFASTModel(
         simulation_environment=simulation_env,
@@ -449,7 +446,6 @@ def test_cabinet_fire_in_mcr_no_ventilation_simulation(tmp_path):
         mechanical_vents=[],
         fires=fires,
         devices=devices,
-        cfast_exe=cfast_exe,
         extra_arguments=extra_arguments,
         file_name=str(file_name),
     )
