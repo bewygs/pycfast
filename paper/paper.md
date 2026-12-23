@@ -27,44 +27,17 @@ header-includes:
 
 # Summary
 
-The Consolidated Fire and Smoke Transport (CFAST) [@CFAST_technical] is a two-zone fire
-model capable of predicting the environment in a multi-compartment structure subjected
-to a fire. It calculates the time evolving distribution of smoke and fire gases and the
-temperature throughout a building during a user-prescribed fire. CFAST is developed by
-the National Institute of Standards and Technology (NIST) and is one of the most widely
-used fire models in the fire safety engineering community. It is a long-established
-fire modeling software written in Fortran and traditionally run through its graphical
-interface (CEdit) [@CFAST_users]. This reliance on a GUI can make large parametric
-studies, automation, and reproducibility cumbersome.
+The Consolidated Fire and Smoke Transport (CFAST) [@CFAST_technical] is a two-zone fire model capable of predicting the environment in a multi-compartment structure subjected to a fire. It calculates the time evolving distribution of smoke and fire gases and the temperature throughout a building during a user-prescribed fire. CFAST is developed by the National Institute of Standards and Technology (NIST) and is one of the most widely used fire models in the fire safety engineering community. It is a long-established fire modeling software written in Fortran and traditionally run through its graphical interface (CEdit) [@CFAST_users]. This reliance on a GUI can make large parametric studies, automation, and reproducibility cumbersome.
 
-`PyCFAST` is a Python interface to CFAST, providing an easy-to-use Python programming
-interface for building and running fire scenarios without relying on its graphical
-interface. It allows researchers and engineers to automate CFAST runs, build and modify
-input files programmatically, execute simulations, and analyze results using the
-broader Python ecosystem.
+`PyCFAST` is a Python interface to CFAST, providing an easy-to-use Python programming interface for building and running fire scenarios without relying on its graphical interface. It allows researchers and engineers to automate CFAST runs, build and modify input files programmatically, execute simulations, and analyze results using the broader Python ecosystem.
 
 # Statement of need
 
-A 2021 survey of fire engineering practitioners conducted by the SFPE Foundation
-[@wade2021fire] identified CFAST as one of the most widely used fire modeling tools in
-the field, ranking among the top ten software programs reported by respondents. Among
-the tools dedicated specifically to fire, CFAST ranks second behind Fire Dynamics
-Simulator (FDS).
+A 2021 survey of fire engineering practitioners conducted by the SFPE Foundation [@wade2021fire] identified CFAST as one of the most widely used fire modeling tools in the field, ranking among the top ten software programs reported by respondents. Among the tools dedicated specifically to fire, CFAST ranks second behind Fire Dynamics Simulator (FDS).
 
-The same survey highlights two recurring gaps and needs expressed by practitioners.
-First, respondents reported that the use of fire models was inefficient due to
-time-consuming pre- and post-processing of inputs and outputs, and expressed a need for
-easier-to-use software with improved presentation of results. Some respondents
-explicitly called for a transition from spreadsheet-based workflows to Python-based
-environments with richer output capabilities. Second, when asked about desired
-improvements to CFAST itself, respondents specifically requested better support for the
-"automation of risk assessment with multiple distributed input values".
+The same survey highlights two recurring gaps and needs expressed by practitioners. First, respondents reported that the use of fire models was inefficient due to time-consuming pre- and post-processing of inputs and outputs, and expressed a need for easier-to-use software with improved presentation of results. Some respondents explicitly called for a transition from spreadsheet-based workflows to Python-based environments with richer output capabilities. Second, when asked about desired improvements to CFAST itself, respondents specifically requested better support for the "automation of risk assessment with multiple distributed input values".
 
-`PyCFAST` directly addresses these needs by exposing the CFAST fire model
-as a Python interface. Users can construct simulation scenarios programmatically,
-execute CFAST in batch, and analyze results within the broader Python scientific
-ecosystem [@Harris2020; @reback2020pandas]. This removes the friction of using the
-graphical interface, or writing custom scripts that reimplement input file generation.
+`PyCFAST` directly addresses these needs by exposing the CFAST fire model as a Python interface. Users can construct simulation scenarios programmatically, execute CFAST in batch, and analyze results within the broader Python scientific ecosystem [@Harris2020; @reback2020pandas]. This removes the friction of using the graphical interface, or writing custom scripts that reimplement input file generation.
 
 \begin{figure}[h!]
 \centering
@@ -95,35 +68,13 @@ room = Compartment(
 
 # State of the field
 
-Because CFAST is computationally inexpensive compared to CFD-based fire
-models such as FDS [@FDS_technical], it is particularly well suited to generate data
-for large parametric studies, sensitivity analyses, and machine learning applications
-in fire safety engineering. The use of CFAST for large-scale data generation in
-research has grown considerably in recent years, driven by two main application
-areas: probabilistic fire risk assessment in the nuclear industry and
-machine-learning–based modeling of fire phenomena (flashover prediction). The selected
-studies in \autoref{tab:stateoffield} show that they frequently require from thousands
-to hundreds of thousands of CFAST simulations.
+Because CFAST is computationally inexpensive compared to CFD-based fire models such as FDS [@FDS_technical], it is particularly well suited to generate data for large parametric studies, sensitivity analyses, and machine learning applications in fire safety engineering. The use of CFAST for large-scale data generation in research has grown considerably in recent years, driven by two main application areas: probabilistic fire risk assessment in the nuclear industry and machine-learning–based modeling of fire phenomena (flashover prediction). The selected studies in \autoref{tab:stateoffield} show that they frequently require from thousands to hundreds of thousands of CFAST simulations.
 
-To respond to this demand, two general-purpose tools currently support CFAST
-automation. **CData** [@CData] is the official Monte Carlo simulation utility
-distributed with CFAST. It is widely used in the research community notably across the
-*flashover* family of studies [@Fu2021AAAI; @WANG2021103341; @TAM2022105258;
-@TAM2023119899; @FAN2023103849]. However, CData is focused on Monte Carlo input
-generation and execution. It does not integrate naturally into Python workflows such as
-sensitivity analyses or optimization studies.
+To respond to this demand, two general-purpose tools currently support CFAST automation. **CData** [@CData] is the official Monte Carlo simulation utility distributed with CFAST. It is widely used in the research community notably across the *flashover* family of studies [@Fu2021AAAI; @WANG2021103341; @TAM2022105258; @TAM2023119899; @FAN2023103849]. However, CData is focused on Monte Carlo input generation and execution. It does not integrate naturally into Python workflows such as sensitivity analyses or optimization studies.
 
-Another tool called **RAVEN** [@osti_1784874] is commonly used in the nuclear safety
-community [@WORRELL2019128; @osti_1632319; @FARAJPOUR2026114956]; it is a
-domain-agnostic uncertainty quantification and machine learning framework developed at
-Idaho National Laboratory. It natively supports surrogate modeling, sensitivity
-analysis, and optimization but coupling RAVEN to CFAST requires implementing a Python
-class inheriting from RAVEN's `CodeInterfaceBase` that hardcodes the CFAST input file
-construction. When neither tool fit, researchers used Python scripts that reimplemented
-input-file generation from scratch [@Buffington2020].
+Another tool called **RAVEN** [@osti_1784874] is commonly used in the nuclear safety community [@WORRELL2019128; @osti_1632319; @FARAJPOUR2026114956]; it is a domain-agnostic uncertainty quantification and machine learning framework developed at Idaho National Laboratory. It natively supports surrogate modeling, sensitivity analysis, and optimization but coupling RAVEN to CFAST requires implementing a Python class inheriting from RAVEN's `CodeInterfaceBase` that hardcodes the CFAST input file construction. When neither tool fit, researchers used Python scripts that reimplemented input-file generation from scratch [@Buffington2020].
 
-Below is a summary of the literature that used CFAST to generate large-scale data,
-categorized by task, number of simulations, and coupling tool used.
+Below is a summary of the literature that used CFAST to generate large-scale data, categorized by task, number of simulations, and coupling tool used.
 
 \newpage
 
@@ -144,27 +95,15 @@ categorized by task, number of simulations, and coupling tool used.
 | 2026 | Farajpour et al. [-@FARAJPOUR2026114956] | Uncertainty Quantification | 10k | RAVEN |
 | 2026 | Batikh et al. [-@BATIKH2026112333] | Generative modeling | 11k | — |
 
-: Selected studies using CFAST for large-scale data generation.
-^[A more detailed literature review is available in the `PyCFAST` repository:
-<https://github.com/bewygs/pycfast/tree/main/paper/literature_review.md>.] \label{tab:stateoffield}
+: Selected studies using CFAST for large-scale data generation. ^[A more detailed literature review is available in the `PyCFAST` repository: <https://github.com/bewygs/pycfast/tree/main/paper/literature_review.md>.] \label{tab:stateoffield}
 
-Most studies in \autoref{tab:stateoffield} report using Python-based frameworks such as
-PyTorch, TensorFlow, SALib, or pandas for surrogate modeling, sensitivity analysis, and
-post-processing of CFAST results. This reflects a broader trend where Python has become
-the dominant language for scientific computing.
+Most studies in \autoref{tab:stateoffield} report using Python-based frameworks such as PyTorch, TensorFlow, SALib, or pandas for surrogate modeling, sensitivity analysis, and post-processing of CFAST results. This reflects a broader trend where Python has become the dominant language for scientific computing.
 
-Nevertheless, users should ensure that the scenarios stay within CFAST's validated
-domain [@CFAST_validation; @NUREG1824_v5], as synthetic data produced outside the model
-validation range may not represent real fire behavior.
+Nevertheless, users should ensure that the scenarios stay within CFAST's validated domain [@CFAST_validation; @NUREG1824_v5], as synthetic data produced outside the model validation range may not represent real fire behavior.
 
 # Software design
 
-From a technical perspective, `PyCFAST` exposes the CFAST Fortran namelist input format
-as a Python API that fits naturally into the Python ecosystem, especially for
-conducting large parametric studies where thousands of simulations need to be
-generated. Rather than using a hardcoded template approach as done in custom scripts
-with RAVEN, `PyCFAST` exposes an object-oriented programming interface that directly
-reflects the structure of CFAST input files.
+From a technical perspective, `PyCFAST` exposes the CFAST Fortran namelist input format as a Python API that fits naturally into the Python ecosystem, especially for conducting large parametric studies where thousands of simulations need to be generated. Rather than using a hardcoded template approach as done in custom scripts with RAVEN, `PyCFAST` exposes an object-oriented programming interface that directly reflects the structure of CFAST input files.
 
 The main components of the API include:
 
@@ -178,11 +117,9 @@ The main components of the API include:
 - `SurfaceConnection`
 - `WallVent`
 
-Each component is represented as a Python object that validates its own state.
-A central `CFASTModel` object aggregates all components and manages their interactions.
+Each component is represented as a Python object that validates its own state. A central `CFASTModel` object aggregates all components and manages their interactions.
 
-Below is an example of a CFAST input file from the CFAST verification
-suite:
+Below is an example of a CFAST input file from the CFAST verification suite:
 
 \begin{lstlisting}[basicstyle=\tiny\ttfamily, breaklines=true, breakatwhitespace=true, stringstyle=, keywordstyle=, commentstyle=]
 &HEAD VERSION = 7600, TITLE = 'CFAST Simulation' /
@@ -218,55 +155,24 @@ suite:
 &TAIL /
 \end{lstlisting}
 
-Validation is enforced at two levels. At the component level, each object validates its
-fields on every attribute assignment, for example a `Fire` with a negative heat of
-combustion or a `Compartment` with a zero width raises an error immediately. At the
-model level, `CFASTModel` checks component dependencies, for example materials
-referenced in compartment surfaces or devices must exist in the model, fire placements
-must reference valid compartments, and so on. This two-stage approach ensures that
-invalid configurations are caught early, before any simulation is run.
+Validation is enforced at two levels. At the component level, each object validates its fields on every attribute assignment, for example a `Fire` with a negative heat of combustion or a `Compartment` with a zero width raises an error immediately. At the model level, `CFASTModel` checks component dependencies, for example materials referenced in compartment surfaces or devices must exist in the model, fire placements must reference valid compartments, and so on. This two-stage approach ensures that invalid configurations are caught early, before any simulation is run.
 
-The `CFASTModel` class is designed to make it easy to update and iterate over
-simulation configurations. Methods `add()` and `update_*_params()` return a new model
-instance rather than mutating the existing one, so users can safely update parameters
-or add components inside a loop to generate large batches of scenarios.
+The `CFASTModel` class is designed to make it easy to update and iterate over simulation configurations. Methods `add()` and `update_*_params()` return a new model instance rather than mutating the existing one, so users can safely update parameters or add components inside a loop to generate large batches of scenarios.
 
-`PyCFAST` also comes with a `parse_cfast_file` function that reads existing CFAST `.in`
-files and reconstructs a full `CFASTModel` from them, allowing users to load and modify
-their own input files already created with CEdit without having to rewrite them from
-scratch.
+`PyCFAST` also comes with a `parse_cfast_file` function that reads existing CFAST `.in` files and reconstructs a full `CFASTModel` from them, allowing users to load and modify their own input files already created with CEdit without having to rewrite them from scratch.
 
-Finally, `PyCFAST` does not bundle a precompiled CFAST binary. An early version (0.1.2)
-distributed precompiled binaries, but this proved difficult to maintain across
-platforms and CFAST versions. Users instead specify the path to their local CFAST
-installation, or rely on automatic resolution via the `$CFAST` environment variable or
-system `PATH`. This keeps the library lightweight and decouples it from CFAST's release
-cycle.
+Finally, `PyCFAST` does not bundle a precompiled CFAST binary. An early version (0.1.2) distributed precompiled binaries, but this proved difficult to maintain across platforms and CFAST versions. Users instead specify the path to their local CFAST installation, or rely on automatic resolution via the `$CFAST` environment variable or system `PATH`. This keeps the library lightweight and decouples it from CFAST's release cycle.
 
 # Research impact statement
 
-The studies catalogued in \autoref{tab:stateoffield}, collectively ran over one million
-CFAST simulations yet had no common Python interface to rely on, for each study the
-coupling approach was redeveloped from scratch. Moreover, `PyCFAST` comes with a test
-suite that reproduces NIST Verification & Validation results [@CFAST_validation] to
-validate the reliability of the library. It also includes reproducible examples
-covering the most common workflows in the literature like data generation, sensitivity
-analysis, surrogate modeling, and parallel execution, it is available at
-<https://pycfast.org/examples>.
+The studies catalogued in \autoref{tab:stateoffield}, collectively ran over one million CFAST simulations yet had no common Python interface to rely on, for each study the coupling approach was redeveloped from scratch. Moreover, `PyCFAST` comes with a test suite that reproduces NIST Verification & Validation results [@CFAST_validation] to validate the reliability of the library. It also includes reproducible examples covering the most common workflows in the literature like data generation, sensitivity analysis, surrogate modeling, and parallel execution, it is available at <https://pycfast.org/examples>.
 
 # AI usage disclosure
 
-AI tools (Claude Code and GitHub Copilot) were used for writing documentation drafts,
-which were reviewed and edited by the author. Unit tests and verification tests were
-developed with AI support to reduce repetitive manual effort. Finally, AI was used to
-identify relevant articles that may have been missed after an initial bibliography that
-was compiled manually by the author. All references were carefully read and selected by
-the author before inclusion.
+AI tools (Claude Code and GitHub Copilot) were used for writing documentation drafts, which were reviewed and edited by the author. Unit tests and verification tests were developed with AI support to reduce repetitive manual effort. Finally, AI was used to identify relevant articles that may have been missed after an initial bibliography that was compiled manually by the author. All references were carefully read and selected by the author before inclusion.
 
 # Acknowledgements
 
-`PyCFAST` was developed with the support of Orano. The author acknowledges the
-CFAST development team at the National Institute of Standards and Technology (NIST) for
-their ongoing efforts in maintaining and improving the CFAST fire modeling software.
+`PyCFAST` was developed with the support of Orano. The author acknowledges the CFAST development team at the National Institute of Standards and Technology (NIST) for their ongoing efforts in maintaining and improving the CFAST fire modeling software.
 
 # References
