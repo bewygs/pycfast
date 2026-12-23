@@ -159,7 +159,11 @@ The studies catalogued in \autoref{tab:stateoffield} collectively ran over one m
 
 # AI usage disclosure
 
-AI tools (Claude Code and GitHub Copilot) were used for writing documentation drafts, which were reviewed and edited by the author. Unit tests and verification tests were developed with AI support to reduce repetitive manual effort. Finally, AI was used to identify relevant articles that may have been missed after an initial bibliography that was compiled manually by the author. All references were carefully read and selected by the author before inclusion.
+GitHub Copilot (with Claude 4.5) and Claude Code (Claude 4.6 to 5.6) were used to develop `PyCFAST` and to prepare this paper.
+
+For the software, they helped write parts of the code, the tests, the continuous integration and the documentation. The author made the design decisions and reviewed the AI-assisted changes, with particular attention to the source code of the package.
+
+For the paper, the author first compiled the bibliography manually. Claude Code was then used to find relevant articles that had been missed, to look for errors in the literature review by comparing it with the cited studies and to suggest rewordings. The author checked each proposed correction against its source before accepting it, and selected all the references.
 
 # Acknowledgements
 
