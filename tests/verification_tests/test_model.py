@@ -145,7 +145,6 @@ def test_run_returns_results(tmp_path):
     ]
 
     file_name = tmp_path / "test.in"
-    cfast_exe = "cfast"
     extra_arguments = ["-f"]
 
     model = CFASTModel(
@@ -158,7 +157,6 @@ def test_run_returns_results(tmp_path):
         fires=fires,
         devices=devices,
         file_name=str(file_name),
-        cfast_exe=cfast_exe,
         extra_arguments=extra_arguments,
     )
 

@@ -83,7 +83,6 @@ def test_ventilation_1_simulation(tmp_path):
     ]
 
     file_name = tmp_path / f"{prefix}.in"
-    cfast_exe = "cfast"
     extra_arguments = ["-f"]
     model = CFASTModel(
         simulation_environment=simulation_env,
@@ -94,7 +93,6 @@ def test_ventilation_1_simulation(tmp_path):
         mechanical_vents=mechanical_vents,
         fires=[],
         devices=[],
-        cfast_exe=cfast_exe,
         extra_arguments=extra_arguments,
         file_name=str(file_name),
     )
@@ -158,7 +156,6 @@ def test_leakage_1_simulation(tmp_path):
     ]
 
     file_name = tmp_path / f"{prefix}.in"
-    cfast_exe = "cfast"
     extra_arguments = ["-f"]
     model = CFASTModel(
         simulation_environment=simulation_env,
@@ -169,7 +166,6 @@ def test_leakage_1_simulation(tmp_path):
         mechanical_vents=mechanical_vents,
         fires=[],
         devices=[],
-        cfast_exe=cfast_exe,
         extra_arguments=extra_arguments,
         file_name=str(file_name),
     )
@@ -233,7 +229,6 @@ def test_leakage_2_simulation(tmp_path):
     ]
 
     file_name = tmp_path / f"{prefix}.in"
-    cfast_exe = "cfast"
     extra_arguments = ["-f"]
     model = CFASTModel(
         simulation_environment=simulation_env,
@@ -244,7 +239,6 @@ def test_leakage_2_simulation(tmp_path):
         mechanical_vents=mechanical_vents,
         fires=[],
         devices=[],
-        cfast_exe=cfast_exe,
         extra_arguments=extra_arguments,
         file_name=str(file_name),
     )
@@ -504,7 +498,6 @@ def test_surface_opened_fraction_1_simulation(tmp_path):
     ]
 
     file_name = tmp_path / f"{prefix}.in"
-    cfast_exe = "cfast"
     extra_arguments = ["-f"]
     model = CFASTModel(
         simulation_environment=simulation_env,
@@ -515,7 +508,6 @@ def test_surface_opened_fraction_1_simulation(tmp_path):
         mechanical_vents=mechanical_vents,
         fires=[],
         devices=[],
-        cfast_exe=cfast_exe,
         extra_arguments=extra_arguments,
         file_name=str(file_name),
     )
@@ -656,7 +648,6 @@ def test_ventilation_2_simulation(tmp_path):
     ]
 
     file_name = tmp_path / f"{prefix}.in"
-    cfast_exe = "cfast"
     extra_arguments = ["-f"]
     model = CFASTModel(
         simulation_environment=simulation_env,
@@ -667,7 +658,6 @@ def test_ventilation_2_simulation(tmp_path):
         mechanical_vents=mechanical_vents,
         fires=[],
         devices=[],
-        cfast_exe=cfast_exe,
         extra_arguments=extra_arguments,
         file_name=str(file_name),
     )
@@ -822,7 +812,6 @@ def test_ventilation_3_simulation(tmp_path):
     ]
 
     file_name = tmp_path / f"{prefix}.in"
-    cfast_exe = "cfast"
     extra_arguments = ["-f"]
     model = CFASTModel(
         simulation_environment=simulation_env,
@@ -833,7 +822,6 @@ def test_ventilation_3_simulation(tmp_path):
         mechanical_vents=mechanical_vents,
         fires=[],
         devices=[],
-        cfast_exe=cfast_exe,
         extra_arguments=extra_arguments,
         file_name=str(file_name),
     )
@@ -913,7 +901,6 @@ def test_ventilation_4_simulation(tmp_path):
     ]
 
     file_name = tmp_path / f"{prefix}.in"
-    cfast_exe = "cfast"
     extra_arguments = ["-f"]
     model = CFASTModel(
         simulation_environment=simulation_env,
@@ -924,7 +911,6 @@ def test_ventilation_4_simulation(tmp_path):
         mechanical_vents=[],
         fires=fires,
         devices=[],
-        cfast_exe=cfast_exe,
         extra_arguments=extra_arguments,
         file_name=str(file_name),
     )
@@ -1258,7 +1244,6 @@ def test_vvent_tests_simulation(tmp_path):
     ]
 
     file_name = tmp_path / f"{prefix}.in"
-    cfast_exe = "cfast"
     extra_arguments = ["-f"]
     model = CFASTModel(
         simulation_environment=simulation_env,
@@ -1269,7 +1254,6 @@ def test_vvent_tests_simulation(tmp_path):
         mechanical_vents=mechanical_vents,
         fires=[],
         devices=[],
-        cfast_exe=cfast_exe,
         extra_arguments=extra_arguments,
         file_name=str(file_name),
     )

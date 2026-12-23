@@ -78,7 +78,6 @@ def test_species_mass_1_simulation(tmp_path):
     ]
 
     file_name = tmp_path / f"{prefix}.in"
-    cfast_exe = "cfast"
     extra_arguments = ["-f"]
     model = CFASTModel(
         simulation_environment=simulation_env,
@@ -88,7 +87,6 @@ def test_species_mass_1_simulation(tmp_path):
         ceiling_floor_vents=[],
         mechanical_vents=[],
         fires=fires,
-        cfast_exe=cfast_exe,
         extra_arguments=extra_arguments,
         file_name=str(file_name),
     )
@@ -179,7 +177,6 @@ def test_species_mass_2_simulation(tmp_path):
     ]
 
     file_name = tmp_path / f"{prefix}.in"
-    cfast_exe = "cfast"
     extra_arguments = ["-f"]
     model = CFASTModel(
         simulation_environment=simulation_env,
@@ -189,7 +186,6 @@ def test_species_mass_2_simulation(tmp_path):
         ceiling_floor_vents=[],
         mechanical_vents=[],
         fires=fires,
-        cfast_exe=cfast_exe,
         extra_arguments=extra_arguments,
         file_name=str(file_name),
     )
@@ -279,7 +275,6 @@ def test_species_mass_3_simulation(tmp_path):
     ]
 
     file_name = tmp_path / f"{prefix}.in"
-    cfast_exe = "cfast"
     extra_arguments = ["-f"]
     model = CFASTModel(
         simulation_environment=simulation_env,
@@ -289,7 +284,6 @@ def test_species_mass_3_simulation(tmp_path):
         ceiling_floor_vents=ceiling_floor_vents,
         mechanical_vents=[],
         fires=fires,
-        cfast_exe=cfast_exe,
         extra_arguments=extra_arguments,
         file_name=str(file_name),
     )
@@ -449,7 +443,6 @@ def test_species_mass_4_simulation(tmp_path):
     ]
 
     file_name = tmp_path / f"{prefix}.in"
-    cfast_exe = "cfast"
     extra_arguments = ["-f"]
     model = CFASTModel(
         simulation_environment=simulation_env,
@@ -459,7 +452,6 @@ def test_species_mass_4_simulation(tmp_path):
         ceiling_floor_vents=ceiling_floor_vents,
         mechanical_vents=[],
         fires=fires,
-        cfast_exe=cfast_exe,
         extra_arguments=extra_arguments,
         file_name=str(file_name),
     )
