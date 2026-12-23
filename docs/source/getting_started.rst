@@ -84,7 +84,7 @@ of time steps and the 9 columns are:
    * - 2
      - ``HEIGHT``
      - m
-     - Flame height
+     - Height of the base of the fire
    * - 3
      - ``AREA``
      - m²
@@ -117,9 +117,9 @@ The data table can be a list of lists, a :class:`~numpy.ndarray`, a :class:`~pan
     fire_data = [
         [0, 0, 0.5, 0.1, 0.01, 0.01, 0, 0, 0],      # t=0s, no heat release
         [60, 100, 0.5, 0.5, 0.01, 0.01, 0, 0, 0],   # t=60s, 100 kW
-        [300, 500, 1.0, 1.0, 0.01, 0.01, 0, 0, 0],  # t=300s, 500 kW steady state
-        [600, 500, 1.0, 1.0, 0.01, 0.01, 0, 0, 0],  # t=600s, 500 kW start of decay
-        [1000, 0, 1.0, 1.0, 0.01, 0.01, 0, 0, 0],   # t=1000s, end of fire
+        [300, 500, 0.5, 1.0, 0.01, 0.01, 0, 0, 0],  # t=300s, 500 kW steady state
+        [600, 500, 0.5, 1.0, 0.01, 0.01, 0, 0, 0],  # t=600s, 500 kW start of decay
+        [1000, 0, 0.5, 1.0, 0.01, 0.01, 0, 0, 0],   # t=1000s, end of fire
     ]
 
 Fire in the first room (references compartment ID and fire data table):
