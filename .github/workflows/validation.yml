@@ -7,18 +7,18 @@ on:
     paths:
       - 'src/**'
       - 'tests/validation_tests/**'
+      - 'tests/cfast_input_versions.py'
       - 'tests/csv_comparison.py'
       - 'tests/generate_reference_data.py'
       - '.github/workflows/validation.yml'
       - '.github/actions/setup-cfast/**'
 
 env:
-  CFAST_VERSION: "7.7.7"
+  TEST_CFAST_VERSION: "7.7.7"
 
 jobs:
   validation:
     runs-on: ubuntu-24.04
-    continue-on-error: true
 
     steps:
     - uses: actions/checkout@v7
@@ -38,14 +38,14 @@ jobs:
     - name: Setup CFAST
       uses: ./.github/actions/setup-cfast
       with:
-        cfast-version: ${{ env.CFAST_VERSION }}
+        cfast-version: ${{ env.TEST_CFAST_VERSION }}
 
     - name: Cache validation reference data
       id: cache-validation-data
       uses: actions/cache@v6
       with:
         path: tests/validation_tests/validation_data_local
-        key: validation-data-${{ env.CFAST_VERSION }}-${{ hashFiles('tests/validation_tests/Validation/**/*.in') }}
+        key: validation-data-${{ env.TEST_CFAST_VERSION }}-${{ hashFiles('tests/validation_tests/Validation/**/*.in') }}
 
     - name: Generate validation reference data
       if: steps.cache-validation-data.outputs.cache-hit != 'true'

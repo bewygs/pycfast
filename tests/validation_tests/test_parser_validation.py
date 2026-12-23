@@ -1,42 +1,20 @@
 from __future__ import annotations
 
-import glob
 import os
-from pathlib import Path
 
 import pytest
-from csv_comparison import (
-    compare_model_to_reference_data,
-    get_reference_data_dir,
-)
+from cfast_input_versions import INPUT_VERSIONS, input_files
+from csv_comparison import compare_model_to_reference_data
 
 from pycfast.parsers import parse_cfast_file
 
-
-def get_all_validation_input_files():
-    """Get all .in files from the validation test directories."""
-    validation_dir = Path(__file__).parent / "Validation"
-    return glob.glob(str(validation_dir / "**" / "*.in"), recursive=True)
-
-
-def get_test_parameters():
-    """Generate test parameters for all validation input files."""
-    input_files = get_all_validation_input_files()
-    test_params = []
-
-    for input_file in input_files:
-        file_path = Path(input_file)
-        parent_dir = file_path.parent.name
-        file_prefix = file_path.stem
-        test_params.append((input_file, parent_dir, file_prefix))
-
-    return test_params
+VALIDATION_DIR = INPUT_VERSIONS["cfast7"]["validation"].inputs
 
 
 @pytest.mark.slow
 @pytest.mark.local
-@pytest.mark.parametrize("input_file,parent_dir,file_prefix", get_test_parameters())
-def test_parser_validation(input_file, parent_dir, file_prefix, tmp_path):
+@pytest.mark.parametrize("input_file,reference_dir", input_files("validation"))
+def test_parser_validation(input_file, reference_dir, tmp_path):
     """
     Test parser on validation input files.
 
@@ -47,13 +25,10 @@ def test_parser_validation(input_file, parent_dir, file_prefix, tmp_path):
 
     Args:
         input_file: Path to the .in file to test
-        parent_dir: Parent directory name (e.g., 'WTC')
-        file_prefix: File name without extension (e.g., 'WTC_01')
+        reference_dir: Directory of the reference data generated from input_file
         tmp_path: Pytest temporary directory fixture
     """
-    reference_data_dir = get_reference_data_dir(
-        Path(__file__).parent, "validation_data_local", parent_dir
-    )
+    file_prefix = input_file.stem
 
     try:
         model = parse_cfast_file(input_file)
@@ -61,7 +36,6 @@ def test_parser_validation(input_file, parent_dir, file_prefix, tmp_path):
         pytest.fail(f"Failed to parse {input_file}: {e}")
 
     model.file_name = str(tmp_path / f"{file_prefix}.in")
-    model.cfast_exe = "cfast"
     model.extra_arguments = ["-f"]
 
     try:
@@ -72,7 +46,7 @@ def test_parser_validation(input_file, parent_dir, file_prefix, tmp_path):
 
     try:
         compare_model_to_reference_data(
-            results, reference_data_dir, prefix=file_prefix, tmp_path=tmp_path
+            results, reference_dir, prefix=file_prefix, tmp_path=tmp_path
         )
     except Exception as e:
         pytest.fail(f"Validation comparison failed for {input_file}: {e}")
@@ -80,8 +54,8 @@ def test_parser_validation(input_file, parent_dir, file_prefix, tmp_path):
 
 def test_parser_validation_file_discovery():
     """Test that we can discover validation input files."""
-    input_files = get_all_validation_input_files()
-    assert len(input_files) > 0, "No validation input files found"
+    files = list(VALIDATION_DIR.rglob("*.in"))
+    assert len(files) > 0, "No validation input files found"
 
     expected_dirs = {
         "1RFURN",
@@ -112,12 +86,7 @@ def test_parser_validation_file_discovery():
         "iBMB_5",
     }
 
-    validation_dir = Path(__file__).parent / "Validation"
-    found_dirs = set()
-    for file_path in input_files:
-        parent_path = Path(file_path).parent
-        rel_path = os.path.relpath(parent_path, validation_dir)
-        found_dirs.add(rel_path)
+    found_dirs = {os.path.relpath(f.parent, VALIDATION_DIR) for f in files}
 
     missing_dirs = expected_dirs - found_dirs
     if missing_dirs:
@@ -126,8 +95,7 @@ def test_parser_validation_file_discovery():
 
 def test_parser_validation_sample():
     """Test parser on a sample validation file to ensure basic functionality."""
-    validation_dir = Path(__file__).parent / "Validation" / "WTC"
-    sample_file = validation_dir / "WTC_01.in"
+    sample_file = VALIDATION_DIR / "WTC" / "WTC_01.in"
 
     if not sample_file.exists():
         pytest.skip("Sample validation file not found")

@@ -46,8 +46,16 @@ Follow these steps to set up your development environment:
    CFAST cases run one at a time by default. Add `--jobs auto` to run one CFAST process per CPU, or `--jobs N` to run N in parallel.
 
    > **Note:** Because CFAST uses a Fortran compiler, which can produce small numerical differences between systems and compilers, always generate reference data locally for your tests.
-   You also need to have CFAST installed and accessible in your PATH. You can download it from the [NIST CFAST page](https://pages.nist.gov/cfast/index.html).
+   You also need to have CFAST installed and accessible in your PATH, or set the `CFAST` environment variable to the path of its executable. The reference data and the tests need to use the same installed cfast. You can download it from the [NIST CFAST page](https://pages.nist.gov/cfast/index.html).
    Validation data generation can take over an hour depending on your system.
+
+   **Testing with CFAST 8 (temporary).** Until CFAST 8 is released, its verification input files are not stored in the repository but downloaded in the CI from CFAST master and may change at any time, so some tests may fail. If you still want to test with CFAST 8 installed, run from the root of the repository:
+
+   ```bash
+   tests/sync_cfast_inputs.sh
+   TEST_CFAST_VERSION=latest python tests/generate_reference_data.py --suite verification
+   TEST_CFAST_VERSION=latest make test-verif
+   ```
 
 4. **Run Tests & Checks**
 
