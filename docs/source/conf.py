@@ -15,7 +15,9 @@ project = "PyCFAST"
 author = pycfast.__author__
 copyright = f"{date.today().year}" # complete copyright with pycfast_footer.html to include link
 version = pycfast.__version__
-print(f"Building documentation for version {version}")
+release = version
+is_stable = tags.has("stable")
+print(f"Building {'stable' if is_stable else 'dev'} documentation for version {version}")
 
 # -- General configuration ---------------------------------------------------
 # https://www.sphinx-doc.org/en/master/usage/configuration.html#general-configuration
@@ -76,9 +78,10 @@ add_function_parentheses = False
 # -- Options for HTML output -------------------------------------------------
 # https://www.sphinx-doc.org/en/master/usage/configuration.html#options-for-html-output
 html_title = "PyCFAST"
-html_baseurl = "https://pycfast.org/"
+# canonical URLs and sitemap always point to the stable docs, so that search engines
+# do not index the dev docs as duplicates
+html_baseurl = "https://pycfast.org/stable/"
 sitemap_url_scheme = "{link}"
-html_extra_path = ["robots.txt"]
 html_static_path = ["_static"]
 html_css_files = ["custom.css"]
 templates_path = ["_templates"]
@@ -105,7 +108,13 @@ html_theme_options = {
     "footer_start": ["pycfast_footer", "sphinx-version"],
     "footer_end": ["theme-version"],
     "navbar_start": ["navbar-logo"],
-    "navbar_end": ["theme-switcher", "navbar-icon-links"],
+    "navbar_end": ["version-switcher", "theme-switcher", "navbar-icon-links"],
+    "switcher": {
+        "json_url": "https://pycfast.org/switcher.json",
+        "version_match": version if is_stable else "dev",
+    },
+    "check_switcher": False,
+    "show_version_warning_banner": True,
     "secondary_sidebar_items": ["page-toc", "edit-this-page", "sourcelink"],
 }
 
@@ -121,7 +130,7 @@ html_sidebars = {
 }
 
 # -- OpenGraph metadata (social previews, meta descriptions) -----------------
-ogp_site_url = "https://pycfast.org/"
+ogp_site_url = f"https://pycfast.org/{'stable' if is_stable else 'dev'}/"
 ogp_site_name = "PyCFAST"
 ogp_enable_meta_description = True
 ogp_social_cards = {"enable": True, "line_color": "#EA580C"}
@@ -168,5 +177,6 @@ def linkcode_resolve(domain, info):
     src_root = Path(__file__).parent.parent.parent / "src"
     rel_path = os.path.relpath(source_file, start=src_root)
     end_line = start_line + len(source_lines) - 1
-    return f"https://github.com/bewygs/pycfast/blob/main/src/{rel_path}#L{start_line}-L{end_line}"
+    git_ref = f"v{version}" if is_stable else "main"
+    return f"https://github.com/bewygs/pycfast/blob/{git_ref}/src/{rel_path}#L{start_line}-L{end_line}"
 

@@ -6,6 +6,26 @@ itself. It is tested against the verification and validation input files of CFAS
 them through PyCFAST gives the same results as running them directly in CFAST. These tests check PyCFAST itself,
 not CFAST's fire physics. Versions below **7.7.4** might work but are not guaranteed to be fully compatible.
 
+.. list-table:: Compatibility between PyCFAST and CFAST versions
+   :header-rows: 1
+
+   * - PyCFAST
+     - CFAST 7.7.0–7.7.3
+     - CFAST 7.7.4–7.7.7
+     - CFAST 8
+   * - 0.2.2
+     - ✅
+     - ✅
+     - ❌
+   * - 0.3.x
+     - ❌
+     - ✅
+     - ⚠️ (beta)
+   * - 0.4.0 (planned)
+     - ❌
+     - ❌
+     - ✅
+
 1. Install CFAST
 ----------------
 
