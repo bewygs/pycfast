@@ -7,7 +7,8 @@
 # This lowers the total number of jobs.
 #
 # "latest" (the CFAST 8 nightly bundle) is included in the cfast matrix but
-# allowed to fail since it may include breaking changes.
+# allowed to fail since it may include breaking changes. It also runs the
+# "cfast7" input files, which the hand-written tests are based on.
 #
 # For more information see: https://docs.github.com/en/actions/automating-builds-and-tests/building-and-testing-python
 
@@ -86,11 +87,13 @@ jobs:
 
     - name: Generate verification data
       if: steps.cache-verif.outputs.cache-hit != 'true'
+      env:
+        TEST_CFAST_VERSION: ${{ env.DEFAULT_CFAST_VERSION }}
       run: uv run python tests/generate_reference_data.py --suite verification --jobs auto
 
     - name: Run tests
       env:
-        CFAST_VERSION: ${{ env.DEFAULT_CFAST_VERSION }}
+        TEST_CFAST_VERSION: ${{ env.DEFAULT_CFAST_VERSION }}
       run: uv run pytest -n auto --ignore=tests/validation_tests --cov=src/pycfast --cov-report=xml --cov-report=term-missing
 
     - name: Upload results to Codecov
@@ -127,7 +130,7 @@ jobs:
     continue-on-error: ${{ matrix.cfast-version == 'latest' }}
 
     env:
-      CFAST_VERSION: ${{ matrix.cfast-version }}
+      TEST_CFAST_VERSION: ${{ matrix.cfast-version }}
 
     steps:
     - uses: actions/checkout@v7
@@ -156,6 +159,11 @@ jobs:
       with:
         path: tests/verification_tests/verification_data_local
         key: verif-${{ matrix.cfast-version }}-${{ runner.os }}-${{ hashFiles('tests/verification_tests/Verification/**/*.in', 'tests/generate_reference_data.py') }}
+
+    - name: Download CFAST 8 input files
+      if: matrix.cfast-version == 'latest'
+      shell: bash
+      run: tests/sync_cfast_inputs.sh
 
     - name: Generate verification data
       # Due to small numerical differences between compilers/platforms we generate

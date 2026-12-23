@@ -1,50 +1,20 @@
 from __future__ import annotations
 
-import glob
 import os
-from pathlib import Path
 
 import pytest
-from csv_comparison import (
-    compare_model_to_reference_data,
-    get_reference_data_dir,
-)
+from cfast_input_versions import INPUT_VERSIONS, input_files
+from csv_comparison import compare_model_to_reference_data
 
 from pycfast.parsers import parse_cfast_file
 
-
-def get_all_verification_input_files():
-    """Get all .in files from the verification test directories."""
-    verification_dir = Path(__file__).parent / "Verification"
-    return glob.glob(str(verification_dir / "**" / "*.in"), recursive=True)
-
-
-def get_test_parameters():
-    """Generate test parameters for all verification input files."""
-    input_files = get_all_verification_input_files()
-    test_params = []
-
-    for input_file in input_files:
-        file_path = Path(input_file)
-        parent_dir = file_path.parent.name
-        file_prefix = file_path.stem
-
-        # Handle NRC_Users_Guide subdirectories
-        if "NRC_Users_Guide" in file_path.parts:
-            # Find the NRC_Users_Guide index and build the subdirectory path
-            nrc_idx = file_path.parts.index("NRC_Users_Guide")
-            # parent_dir should be NRC_Users_Guide/<subdir>
-            parent_dir = os.path.join("NRC_Users_Guide", file_path.parts[nrc_idx + 1])
-
-        test_params.append((input_file, parent_dir, file_prefix))
-
-    return test_params
+VERIFICATION_DIR = INPUT_VERSIONS["cfast7"]["verification"].inputs
 
 
 @pytest.mark.slow
 @pytest.mark.local
-@pytest.mark.parametrize("input_file,parent_dir,file_prefix", get_test_parameters())
-def test_parser_verification(input_file, parent_dir, file_prefix, tmp_path):
+@pytest.mark.parametrize("input_file,reference_dir", input_files("verification"))
+def test_parser_verification(input_file, reference_dir, tmp_path):
     """
     Test parser on verification input files.
 
@@ -55,37 +25,28 @@ def test_parser_verification(input_file, parent_dir, file_prefix, tmp_path):
 
     Args:
         input_file: Path to the .in file to test
-        parent_dir: Parent directory name (e.g., 'Radiation')
-        file_prefix: File name without extension (e.g., 'radiation_1')
+        reference_dir: Directory of the reference data generated from input_file
         tmp_path: Pytest temporary directory fixture
     """
-    # Get verification data directory
-    verification_data_dir = get_reference_data_dir(
-        Path(__file__).parent, "verification_data_local", parent_dir
-    )
+    file_prefix = input_file.stem
 
-    # Parse the input file
     try:
         model = parse_cfast_file(input_file)
     except Exception as e:
         pytest.fail(f"Failed to parse {input_file}: {e}")
 
-    # Set up model for execution
     model.file_name = str(tmp_path / f"{file_prefix}.in")
-    model.cfast_exe = "cfast"
     model.extra_arguments = ["-f"]
 
-    # Run the model
     try:
         results = model.run()
         assert isinstance(results, dict), f"Expected dict results, got {type(results)}"
     except Exception as e:
         pytest.fail(f"Failed to run model for {input_file}: {e}")
 
-    # Compare to verification data
     try:
         compare_model_to_reference_data(
-            results, verification_data_dir, prefix=file_prefix, tmp_path=tmp_path
+            results, reference_dir, prefix=file_prefix, tmp_path=tmp_path
         )
     except Exception as e:
         pytest.fail(f"Verification comparison failed for {input_file}: {e}")
@@ -93,8 +54,8 @@ def test_parser_verification(input_file, parent_dir, file_prefix, tmp_path):
 
 def test_parser_verification_file_discovery():
     """Test that we can discover verification input files."""
-    input_files = get_all_verification_input_files()
-    assert len(input_files) > 0, "No verification input files found"
+    files = list(VERIFICATION_DIR.rglob("*.in"))
+    assert len(files) > 0, "No verification input files found"
 
     # Verify we found files from expected directories
     expected_dirs = {
@@ -115,12 +76,7 @@ def test_parser_verification_file_discovery():
         "Ventilation",
     }
 
-    verification_dir = Path(__file__).parent / "Verification"
-    found_dirs = set()
-    for file_path in input_files:
-        parent_path = Path(file_path).parent
-        rel_path = os.path.relpath(parent_path, verification_dir)
-        found_dirs.add(rel_path)
+    found_dirs = {os.path.relpath(f.parent, VERIFICATION_DIR) for f in files}
 
     missing_dirs = expected_dirs - found_dirs
     if missing_dirs:
@@ -130,8 +86,7 @@ def test_parser_verification_file_discovery():
 def test_parser_verification_sample():
     """Test parser on a sample verification file to ensure basic functionality."""
     # Use a simple radiation test as a sample
-    verification_dir = Path(__file__).parent / "Verification" / "Radiation"
-    sample_file = verification_dir / "radiation_1.in"
+    sample_file = VERIFICATION_DIR / "Radiation" / "radiation_1.in"
 
     if not sample_file.exists():
         pytest.skip("Sample verification file not found")
