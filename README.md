@@ -33,12 +33,9 @@ from pycfast import Compartment
 
 room = Compartment(
     id="Comp 1",
-    width=10.0,
-    depth=10.0,
-    height=10.0,
-    ceiling_mat_id="Gypboard",
-    wall_mat_id="Gypboard",
-    floor_mat_id="Gypboard",
+    width=3.6,
+    depth=2.4,
+    height=2.4,
 )
 ```
 
