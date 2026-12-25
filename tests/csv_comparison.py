@@ -79,9 +79,7 @@ def compare_model_to_reference_data(
         try:
             ref_df = pd.read_csv(ref_csv, **read_args)  # type: ignore[call-overload]
         except pd.errors.EmptyDataError:
-            warnings.warn(f"Reference CSV is empty: {ref_csv}", stacklevel=2)
-            skipped_comparisons += 1
-            continue
+            ref_df = pd.DataFrame()
         except Exception as e:
             pytest.fail(f"Failed to read reference file {ref_csv}: {e}")
 
