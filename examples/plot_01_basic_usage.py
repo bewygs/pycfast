@@ -280,7 +280,6 @@ model = CFASTModel(
     fires=[propane_fire],
     devices=[target],
     file_name="example_simulation.in",
-    cfast_exe="cfast",
     extra_arguments=["-f"],
 )
 
