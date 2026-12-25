@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import subprocess
+import sys
 import tempfile
 from unittest.mock import Mock, patch
 
@@ -30,7 +31,12 @@ class TestCFASTModel:
     """Test class for CFASTModel."""
 
     @pytest.fixture
-    def cfast_on_path(self, monkeypatch):
+    def no_cfast_bin(self, monkeypatch):
+        """Pretend cfast-bin is not installed."""
+        monkeypatch.setitem(sys.modules, "cfast_bin", None)
+
+    @pytest.fixture
+    def cfast_on_path(self, monkeypatch, no_cfast_bin):
         """Pretend CFAST is installed, so `run()` tests work without it."""
         monkeypatch.delenv("CFAST", raising=False)
         monkeypatch.setattr("pycfast.model.shutil.which", lambda cmd: cmd)
@@ -671,7 +677,7 @@ class TestCFASTModel:
 
     @patch.dict(os.environ, {}, clear=False)
     @patch("pycfast.model.shutil.which", return_value="/some/path/to/cfast")
-    def test_resolve_cfast_exe_from_path(self, mock_which):
+    def test_resolve_cfast_exe_from_path(self, mock_which, no_cfast_bin):
         """Test _resolve_cfast_exe finds cfast on system PATH."""
         os.environ.pop("CFAST", None)
         assert _resolve_cfast_exe(None) == "/some/path/to/cfast"
@@ -679,11 +685,24 @@ class TestCFASTModel:
 
     @patch.dict(os.environ, {}, clear=False)
     @patch("pycfast.model.shutil.which", return_value=None)
-    def test_resolve_cfast_exe_not_found(self, mock_which):
+    def test_resolve_cfast_exe_not_found(self, mock_which, no_cfast_bin):
         """Test _resolve_cfast_exe raises FileNotFoundError when cfast is not found."""
         os.environ.pop("CFAST", None)
         with pytest.raises(FileNotFoundError, match="CFAST executable not found"):
             _resolve_cfast_exe(None)
+
+    @patch("pycfast.model.shutil.which", side_effect=lambda cmd: cmd)
+    def test_resolve_cfast_exe_from_cfast_bin(self, mock_which, monkeypatch):
+        """cfast-bin comes after the explicit choices but before the PATH."""
+        cfast_bin = Mock(executable=Mock(return_value="/site-packages/cfast"))
+        monkeypatch.setitem(sys.modules, "cfast_bin", cfast_bin)
+
+        monkeypatch.delenv("CFAST", raising=False)
+        assert _resolve_cfast_exe(None) == "/site-packages/cfast"
+
+        monkeypatch.setenv("CFAST", "/env/path/to/cfast")
+        assert _resolve_cfast_exe(None) == "/env/path/to/cfast"
+        assert _resolve_cfast_exe("/custom/path/to/cfast") == "/custom/path/to/cfast"
 
     @patch("pycfast.model.shutil.which", return_value="/custom/path/to/cfast")
     def test_resolve_cfast_exe_explicit_path(self, mock_which):

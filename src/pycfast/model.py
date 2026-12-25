@@ -67,7 +67,8 @@ def _resolve_cfast_exe(cfast_exe: str | None = None) -> str:
 
     1. Explicit ``cfast_exe`` argument
     2. ``CFAST`` environment variable
-    3. ``cfast`` found on the system ``PATH``
+    3. Executable of the ``cfast-bin`` package (``pycfast[cfast]`` extra)
+    4. ``cfast`` found on the system ``PATH``
 
     Parameters
     ----------
@@ -99,16 +100,25 @@ def _resolve_cfast_exe(cfast_exe: str | None = None) -> str:
             f"CFAST executable from $CFAST env var not found or not executable: {env_exe!r}"
         )
 
+    try:
+        import cfast_bin
+    except ImportError:
+        pass
+    else:
+        bundled_exe: str = cfast_bin.executable()
+        return bundled_exe
+
     system_exe = shutil.which("cfast")
     if system_exe:
         return system_exe
 
     msg = (
         "CFAST executable not found. Please either:\n"
+        '  - Install it with: pip install "pycfast[cfast]"\n'
         "  - Add 'cfast' to your system PATH\n"
         "  - Set the CFAST environment variable\n"
         "  - Pass cfast_exe='/path/to/cfast' to CFASTModel()\n\n"
-        "CFAST can be downloaded from: https://pages.nist.gov/cfast/"
+        "CFAST can also be downloaded from: https://pages.nist.gov/cfast/"
     )
     raise FileNotFoundError(msg)
 

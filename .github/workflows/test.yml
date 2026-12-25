@@ -39,7 +39,7 @@ on:
 env:
   # Python version used by the cfast-compat job
   DEFAULT_PYTHON_VERSION: "3.14"
-  # CFAST version used by the python-compat job
+  # CFAST version used by the python-compat job, must match cfast-bin in uv.lock
   DEFAULT_CFAST_VERSION: "7.7.7"
 
 concurrency:
@@ -71,12 +71,7 @@ jobs:
       run: uv python install ${{ matrix.python-version }}
 
     - name: Install python dependencies
-      run: uv sync --extra dev
-
-    - name: Setup CFAST
-      uses: ./.github/actions/setup-cfast
-      with:
-        cfast-version: ${{ env.DEFAULT_CFAST_VERSION }}
+      run: uv sync --extra dev --extra cfast
 
     - name: Cache verification data
       id: cache-verif
