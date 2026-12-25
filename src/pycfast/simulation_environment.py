@@ -80,8 +80,8 @@ class SimulationEnvironment(CFASTComponent):
         In the CFAST model, a limit is incorporated by limiting the burning rate as the
         oxygen level decreases until a "lower oxygen limit" (LOL) is reached. The lower
         oxygen limit is incorporated through a smooth decrease in the burning rate near
-        the limit. Normally, this value would not be changed by the user. Default units: %,
-        default value: 15 %.
+        the limit. Normally, this value would not be changed by the user. Mass fraction
+        between 0 and 0.23 (ambient air), default value: 0.15.
     max_iteration : int, optional
         Maximum number of iterations for the equation solver. Once it is exceeded, CFAST
         stops the simulation without error, so the results end before
@@ -165,7 +165,7 @@ class SimulationEnvironment(CFASTComponent):
         -----
         UserWarning
             If title exceeds 128 characters (will be truncated by CFAST),
-            relative_humidity or lower_oxygen_limit is outside [0, 100] %,
+            relative_humidity is outside [0, 100] %,
             or an ambient temperature is below 0 °C.
         """
         if not isinstance(self.title, str):
@@ -260,12 +260,11 @@ class SimulationEnvironment(CFASTComponent):
 
         if (
             self.lower_oxygen_limit is not None
-            and not 0.0 <= self.lower_oxygen_limit <= 100.0
+            and not 0.0 <= self.lower_oxygen_limit <= 0.23
         ):
-            warnings.warn(
-                f"lower_oxygen_limit={self.lower_oxygen_limit} is outside [0, 100] %.",
-                UserWarning,
-                stacklevel=2,
+            raise ValueError(
+                "lower_oxygen_limit must be a mass fraction between 0 and 0.23, "
+                f"got {self.lower_oxygen_limit}."
             )
 
         if self.specific_extinction is not None and len(self.specific_extinction) != 2:
@@ -345,7 +344,7 @@ class SimulationEnvironment(CFASTComponent):
         if (
             self.adiabatic is not None
             or self.max_time_step
-            or self.lower_oxygen_limit
+            or self.lower_oxygen_limit is not None
             or self.max_iteration is not None
             or self.specific_extinction is not None
         ):

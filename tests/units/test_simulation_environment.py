@@ -43,7 +43,7 @@ class TestSimulationEnvironment:
             exterior_temperature=15,
             adiabatic=True,
             max_time_step=1.0,
-            lower_oxygen_limit=12.0,
+            lower_oxygen_limit=0.12,
             extra_custom="&DIAG RADIATIVE_INCIDENT_FLUX = 1 /",
         )
         assert sim_env.title == "Complete Simulation"
@@ -57,7 +57,7 @@ class TestSimulationEnvironment:
         assert sim_env.exterior_temperature == 15
         assert sim_env.adiabatic is True
         assert sim_env.max_time_step == 1.0
-        assert sim_env.lower_oxygen_limit == 12.0
+        assert sim_env.lower_oxygen_limit == 0.12
         assert sim_env.extra_custom == "&DIAG RADIATIVE_INCIDENT_FLUX = 1 /"
 
     def test_to_input_string_basic(self):
@@ -152,9 +152,14 @@ class TestSimulationEnvironment:
                 {"max_time_step": 0.5}, "MAX_TIME_STEP = 0.5", id="max-time-step"
             ),
             pytest.param(
-                {"lower_oxygen_limit": 10.0},
-                "LOWER_OXYGEN_LIMIT = 10.0",
+                {"lower_oxygen_limit": 0.1},
+                "LOWER_OXYGEN_LIMIT = 0.1",
                 id="lower-oxygen-limit",
+            ),
+            pytest.param(
+                {"lower_oxygen_limit": 0.0},
+                "LOWER_OXYGEN_LIMIT = 0.0",
+                id="lower-oxygen-limit-zero",
             ),
             pytest.param(
                 {"max_iteration": 500}, "MAX_ITERATION = 500", id="max-iteration"
@@ -186,10 +191,10 @@ class TestSimulationEnvironment:
             time_simulation=300,
             adiabatic=True,
             max_time_step=1.0,
-            lower_oxygen_limit=12.5,
+            lower_oxygen_limit=0.125,
         )
         assert (
-            "&MISC ADIABATIC = .TRUE. MAX_TIME_STEP = 1.0 LOWER_OXYGEN_LIMIT = 12.5 /\n"
+            "&MISC ADIABATIC = .TRUE. MAX_TIME_STEP = 1.0 LOWER_OXYGEN_LIMIT = 0.125 /\n"
             in sim_env.to_input_string()
         )
 
@@ -318,10 +323,11 @@ class TestSimulationEnvironment:
         with pytest.warns(UserWarning, match="relative_humidity.*is outside"):
             SimulationEnvironment(title="Test", relative_humidity=110)
 
-    def test_init_lower_oxygen_limit_out_of_range_warning(self):
-        """Test that a warning is raised for lower_oxygen_limit outside [0, 100]."""
-        with pytest.warns(UserWarning, match="lower_oxygen_limit.*is outside"):
-            SimulationEnvironment(title="Test", lower_oxygen_limit=110.0)
+    @pytest.mark.parametrize("value", [-0.01, 0.24, 15.0])
+    def test_init_lower_oxygen_limit_out_of_range(self, value: float):
+        """Test that lower_oxygen_limit outside [0, 0.23] raises ValueError."""
+        with pytest.raises(ValueError, match="lower_oxygen_limit must be"):
+            SimulationEnvironment(title="Test", lower_oxygen_limit=value)
 
     @pytest.mark.parametrize("param", ["interior_temperature", "exterior_temperature"])
     def test_init_temperature_below_zero_warning(self, param: str):
@@ -387,7 +393,7 @@ class TestSimulationEnvironment:
         assert sim_env.adiabatic is True
         sim_env.max_time_step = 0.5
         assert sim_env.max_time_step == 0.5
-        sim_env.lower_oxygen_limit = 16.0
-        assert sim_env.lower_oxygen_limit == 16.0
+        sim_env.lower_oxygen_limit = 0.16
+        assert sim_env.lower_oxygen_limit == 0.16
         sim_env.extra_custom = "&DIAG ADIABATIC_TARGET_VERIFICATION = 'ON' /"
         assert sim_env.extra_custom == "&DIAG ADIABATIC_TARGET_VERIFICATION = 'ON' /"
