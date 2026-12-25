@@ -122,10 +122,7 @@ def objective_function(x):
     soot_yield = x[0]
     radiative_fraction = x[1]
 
-    data_table = [
-        row[:5] + [soot_yield] + row[6:] if len(row) > 6 else row
-        for row in model.fires[0].data_table
-    ]
+    data_table = model.fires[0].to_dataframe().assign(SOOT_YIELD=soot_yield)
 
     temp_model = model.update_fire_params(
         fire="n-Decane Test 1_Fire",
@@ -180,10 +177,7 @@ for i, soot_yield in enumerate(soot_yield_grid):
                 f"Progress: {evaluation_count}/{total_evaluations} ({100 * evaluation_count / total_evaluations:.1f}%)"
             )
 
-        data_table = [
-            row[:5] + [soot_yield] + row[6:] if len(row) > 6 else row
-            for row in model.fires[0].data_table
-        ]
+        data_table = model.fires[0].to_dataframe().assign(SOOT_YIELD=soot_yield)
 
         temp_model = model.update_fire_params(
             fire="n-Decane Test 1_Fire",
