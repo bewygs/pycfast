@@ -114,7 +114,8 @@ results["devices"].head()
 ```
 
 
-**Note:** When importing an existing model, ensure that all component names (such as TITLE, MATERIAL, ID, etc.) use **only alphanumeric characters**. Avoid **special characters** like quotes and slashes, as these may cause parsing issues and will be automatically sanitized where possible.
+> [!IMPORTANT]
+> When importing an existing model, ensure that all component names (such as TITLE, MATERIAL, ID, etc.) use **only alphanumeric characters**. Avoid **special characters** like quotes and slashes, as these may cause parsing issues and will be automatically sanitized where possible.
 
 You can also inspect the model using text-based methods:
 
@@ -138,7 +139,8 @@ On most Linux, macOS and Windows computers, the `cfast` extra installs PyCFAST t
 pip install "pycfast[cfast]"
 ```
 
-**Note:** The executables come from [cfast-bin](https://github.com/bewygs/cfast-bin), an unofficial package maintained by the author of PyCFAST, not by NIST.
+> [!NOTE]
+> The executables come from [cfast-bin](https://github.com/bewygs/cfast-bin), an unofficial package maintained by the author of PyCFAST, not by NIST.
 
 PyCFAST can also be installed alone from [PyPI](https://pypi.org/project/pycfast) or [conda-forge](https://anaconda.org/conda-forge/pycfast):
 
