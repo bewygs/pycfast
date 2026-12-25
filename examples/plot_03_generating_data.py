@@ -20,6 +20,7 @@ trends in the results.
 # - **PyCFAST**: For parsing and running CFAST models (see :func:`~pycfast.parsers.parse_cfast_file` and :meth:`~pycfast.CFASTModel.run`)
 
 import os
+from itertools import product
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -30,10 +31,10 @@ from pycfast.parsers import parse_cfast_file
 # Step 2: Load Base Model
 # -----------------------
 # We start with an existing CFAST model as our template. We'll use
-# `USN_Hawaii_Test_03.in <https://github.com/firemodels/cfast/blob/master/Validation/High_Bay/USN_Hawaii_Test_03.in>`_ input file. This model serves
+# `PRS_D1.in <https://github.com/firemodels/cfast/blob/master/Validation/PRISME/PRS_D1.in>`_ input file. This model serves
 # as the foundation that we'll modify systematically to generate our dataset.
 
-model = parse_cfast_file("data/USN_Hawaii_Test_03.in")
+model = parse_cfast_file("data/PRS_D1.in")
 
 # %%
 # The parsed model is displayed below.
@@ -46,17 +47,15 @@ model.summary()
 # We use NumPy to create systematic parameter variations. For this study,
 # we'll vary two fire parameters:
 #
-# - **Heat of combustion**: Energy released per unit mass of fuel (affects fire intensity)
+# - **Peak heat release rate (HRR)**: Maximum power of the fire (affects fire intensity)
 # - **Radiative fraction**: Portion of fire energy released as radiation (affects heat transfer)
+#
+# We run every combination of the two parameters, so that their effects can be separated.
 
-n_samples = 10
+peak_hrr_values = np.linspace(100, 500, 5)
+radiative_fraction_values = [0.2, 0.5]
 
-heat_of_combustion_values = np.linspace(15, 5000, n_samples)
-radiative_fraction_values = np.linspace(0.1, 0.9, n_samples)
-
-parameter_combinations = list(
-    zip(heat_of_combustion_values, radiative_fraction_values, strict=False)
-)
+parameter_combinations = list(product(peak_hrr_values, radiative_fraction_values))
 
 # %%
 # Step 4: Run simulations with varying parameters
@@ -68,18 +67,27 @@ parameter_combinations = list(
 
 all_runs = []
 
-for i, (hoc, rf) in enumerate(parameter_combinations):
-    print(f"Simulation {i + 1}/{len(parameter_combinations)}: hoc={hoc}, rf={rf}")
+fire = model.fires[0]
+fire_table = fire.to_dataframe()
 
+for i, (peak_hrr, rf) in enumerate(parameter_combinations):
+    print(
+        f"Simulation {i + 1}/{len(parameter_combinations)}: "
+        f"peak HRR={peak_hrr:.0f} kW, rf={rf}"
+    )
+
+    scaled_hrr = fire_table["HRR"] * peak_hrr / fire_table["HRR"].max()
     temp_model = model.update_fire_params(
-        fire="Hawaii_03_Fire", heat_of_combustion=hoc, radiative_fraction=rf
+        fire=fire.id,
+        data_table=fire_table.assign(HRR=scaled_hrr),
+        radiative_fraction=rf,
     )
 
     outputs = temp_model.run(file_name=f"data_gen_sim_{i:03d}.in")
     all_runs.append(
         {
             "simulation_id": i,
-            "hoc": hoc,
+            "peak_hrr": peak_hrr,
             "rf": rf,
             "outputs": outputs,
         }
@@ -92,18 +100,19 @@ for i, (hoc, rf) in enumerate(parameter_combinations):
 # variations affect fire behavior.
 
 plt.figure(figsize=(12, 7))
-colors = plt.get_cmap("viridis")(np.linspace(0, 1, len(all_runs)))
+colors = plt.get_cmap("viridis")(np.linspace(0, 0.9, len(peak_hrr_values)))
 
-for idx, run in enumerate(all_runs):
+for run in all_runs:
     upper_layer = run["outputs"]["compartments"]["ULT_1"]
     time = run["outputs"]["compartments"]["Time"]
     plt.plot(
         time,
         upper_layer,
-        label=(f"$H_c$={run['hoc']:.0f} kJ/kg, $f_{{rad}}$={run['rf']:.2f}"),
+        label=f"{run['peak_hrr']:.0f} kW, $f_{{rad}}$={run['rf']}",
         linewidth=2,
         alpha=0.85,
-        color=colors[idx],
+        color=colors[list(peak_hrr_values).index(run["peak_hrr"])],
+        linestyle="-" if run["rf"] == radiative_fraction_values[0] else "--",
     )
 
 plt.xlabel("Time (s)", fontsize=16, fontweight="bold")
@@ -114,7 +123,7 @@ plt.title(
     fontweight="bold",
 )
 plt.legend(
-    loc="upper left",
+    loc="upper right",
     fontsize=12,
     frameon=False,
     ncol=2,
