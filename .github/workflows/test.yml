@@ -83,7 +83,7 @@ jobs:
       uses: actions/cache@v6
       with:
         path: tests/verification_tests/verification_data_local
-        key: verif-${{ env.DEFAULT_CFAST_VERSION }}-${{ runner.os }}-${{ hashFiles('tests/verification_tests/Verification/**/*.in', 'tests/generate_reference_data.py') }}
+        key: verif-cfast-bin-${{ env.DEFAULT_CFAST_VERSION }}-${{ runner.os }}-${{ hashFiles('tests/verification_tests/Verification/**/*.in', 'tests/generate_reference_data.py') }}
 
     - name: Generate verification data
       if: steps.cache-verif.outputs.cache-hit != 'true'
@@ -114,17 +114,6 @@ jobs:
       matrix:
         os: [ubuntu-24.04, windows-latest, macos-latest]
         cfast-version: ["7.7.4", "7.7.5", "7.7.6", "7.7.7", "latest"]
-        exclude:
-          # Linux and macOS have no pre-built binaries: they are compiled with
-          # current gcc, which restricts the versions that can be tested.
-          # Linux is tested from 7.7.5 (older versions do not build), macOS from
-          # 7.7.6 (7.7.5 builds but the dassl solver fails to converge).
-          - os: ubuntu-24.04
-            cfast-version: "7.7.4"
-          - os: macos-latest
-            cfast-version: "7.7.4"
-          - os: macos-latest
-            cfast-version: "7.7.5"
 
     # the nightly bundle may include breaking changes so we allow failures for that configuration
     continue-on-error: ${{ matrix.cfast-version == 'latest' }}
@@ -158,7 +147,7 @@ jobs:
       uses: actions/cache@v6
       with:
         path: tests/verification_tests/verification_data_local
-        key: verif-${{ matrix.cfast-version }}-${{ runner.os }}-${{ hashFiles('tests/verification_tests/Verification/**/*.in', 'tests/generate_reference_data.py') }}
+        key: verif-cfast-bin-${{ matrix.cfast-version }}-${{ runner.os }}-${{ hashFiles('tests/verification_tests/Verification/**/*.in', 'tests/generate_reference_data.py') }}
 
     - name: Download CFAST 8 input files
       if: matrix.cfast-version == 'latest'
