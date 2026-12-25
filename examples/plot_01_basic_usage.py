@@ -197,12 +197,12 @@ propane_fire = Fire(
     comp_id="Comp 1",
     fire_id="Propane_Fire",
     location=(0.3, 0.3),
-    carbon=5,
-    chlorine=2,
+    carbon=3,
+    chlorine=0,
     hydrogen=8,
-    nitrogen=1,
+    nitrogen=0,
     oxygen=0,
-    heat_of_combustion=100,
+    heat_of_combustion=46300,
     radiative_fraction=0.3,
     data_table=[
         [0, 0, 0, 0.3, 0.008021683, 0.02, 0, 0, 0],  # t=0s
@@ -350,10 +350,12 @@ import matplotlib.pyplot as plt
 df = results["compartments"]
 
 plt.figure(figsize=(10, 6))
-plt.plot(df["Time"], df["HRR_1"], label="HRR Actual", color="tab:red", linewidth=2)
+plt.plot(
+    df["Time"], df["HRR_1"] / 1000, label="HRR Actual", color="tab:red", linewidth=2
+)
 plt.plot(
     df["Time"],
-    df["HRR_E1"],
+    df["HRR_E1"] / 1000,
     label="HRR Expected",
     color="tab:blue",
     linestyle="--",

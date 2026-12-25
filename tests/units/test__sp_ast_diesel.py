@@ -56,7 +56,7 @@ class TestLoadSpAstDiesel1p1:
         """Input parameters fall within expected bounds."""
         df = load_sp_ast_diesel_1p1()
 
-        assert df["heat_of_combustion"].between(5.0, 50.0).all()
+        assert df["heat_of_combustion"].between(15000, 50000).all()
         assert df["radiative_fraction"].between(0.1, 0.5).all()
         assert df["soot_yield"].between(0.01, 0.15).all()
         assert df["target_location_z"].between(1.45, 5.45).all()
