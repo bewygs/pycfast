@@ -598,6 +598,41 @@ class TestCFASTModel:
         missing = [str(w.message) for w in record]
         assert any("run_zone.csv" in msg for msg in missing) is zone_expected
 
+    @pytest.mark.usefixtures("cfast_on_path")
+    @pytest.mark.parametrize(
+        ("file_name", "option"),
+        [
+            ("my-input.in", "-i"),
+            ("saffire-IV-1.in", "-I"),
+            ("case-one.in", "-o"),
+            ("room-V2.in", "-V"),
+            ("-v.in", "-v"),
+            ("my_input.in", None),
+            ("two-room-fire.in", None),
+            ("run-1.in", None),
+            # CFAST stops reading the name at the first space or comma
+            ("test run-v2.in", None),
+        ],
+    )
+    @patch("subprocess.run")
+    def test_run_file_name_read_as_option_warning(
+        self, mock_subprocess, file_name, option, tmp_path
+    ):
+        """A file name that CFAST 7 reads as an option is reported."""
+        # Only the file name is passed to CFAST, not its directory
+        directory = tmp_path / "dir-v"
+        directory.mkdir()
+        model = self.create_minimal_model()
+        mock_subprocess.return_value = Mock(returncode=0, stdout="", stderr="")
+
+        with pytest.warns(RuntimeWarning) as record:
+            model.run(file_name=str(directory / file_name))
+
+        messages = [str(w.message) for w in record if "option" in str(w.message)]
+        assert len(messages) == (option is not None)
+        if option:
+            assert f"'{option}' in the file name '{file_name}'" in messages[0]
+
     def test_get_log_content(self):
         """Test log file reading."""
         model = self.create_minimal_model()
