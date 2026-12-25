@@ -37,17 +37,6 @@ model.save()
 model.view_cfast_input_file()
 
 # %%
-# .. important::
-#
-#    When importing an existing model, ensure that all component names
-#    (such as TITLE, MATERIAL, ID, etc.) use only alphanumeric characters.
-#    Avoid special characters like quotes and slashes, as these may cause
-#    parsing issues and will be automatically sanitized where possible.
-#
-#    For example, avoid including special characters (e.g., ``Material_1``
-#    will be parsed, but ``Material/1 '1/4' in`` is not).
-
-# %%
 # Step 3: Explore Parsed Components
 # ----------------------------------
 # Once parsed, you can easily inspect all model components using

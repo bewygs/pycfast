@@ -7,7 +7,6 @@ back to CFASTModel objects using the various PyCFAST object.
 
 from __future__ import annotations
 
-import re
 import warnings
 from pathlib import Path
 from typing import Any
@@ -164,19 +163,11 @@ class CFASTParser:
         with open(file_path, encoding="utf-8") as f:
             content = f.read()
 
-        content = sanitize_cfast_title_and_material(content)
-
         try:
             nml_data = f90nml.read(file_path)
         except Exception as e:
             raise ValueError(f"Failed to parse CFAST file: {e}") from e
 
-        # remove double quotes and double single quotes from every str in nml_data which can make cfast crashes
-        for _key, value in nml_data.items():
-            if isinstance(value, dict):
-                for k, v in value.items():
-                    if isinstance(v, str):
-                        value[k] = v.replace("'", "").replace('"', "")
         self._parse_namelist_data(nml_data, content)
 
         if output_path is None:
@@ -966,88 +957,6 @@ class CFASTParser:
         self.visualizations.append(visualization)
 
 
-def sanitize_cfast_title_and_material(content: str) -> str:
-    r"""
-    Sanitize TITLE and MATERIAL values in CFAST input file content.
-
-    Cleans problematic characters from TITLE and MATERIAL parameter values
-    that can cause parsing issues. This function only modifies these specific
-    parameters while leaving all other content unchanged.
-
-    Characters removed/replaced:
-    - Commas and slashes are replaced with spaces
-    - Apostrophes and double quotes are removed
-    - Multiple whitespace is collapsed to single spaces
-
-    Parameters
-    ----------
-    content: str
-        Raw content from a CFAST input file.
-
-    Returns
-    -------
-    str
-        Sanitized content with cleaned TITLE and MATERIAL values.
-
-    Examples
-    --------
-        Input: "TITLE = 'Test/Case, with \"quotes\"'"
-        Output: "TITLE = 'Test Case  with quotes'"
-
-    Notes
-    -----
-        This preprocessing step helps ensure reliable parsing of CFAST input files
-        that may contain special characters in text fields.
-    """
-
-    def _strip_quotes(s: str) -> tuple[str, str | None]:
-        """Strip outer quotes and return the inner string and quote type."""
-        if len(s) >= 2 and s[0] == s[-1] and s[0] in ("'", '"'):
-            return s[1:-1], s[0]
-        return s, None
-
-    def _decode_token(raw: str) -> str:
-        """Decode a parameter value token, handling quoted strings."""
-        raw = raw.strip()
-        inner, q = _strip_quotes(raw)
-        if q == "'":
-            return inner.replace("''", "'")  # decode doubled quotes
-        if q == '"':
-            return inner
-        return raw
-
-    def _sanitize_text(s: str) -> str:
-        """Sanitize text by removing problematic characters."""
-        s = s.replace('"', "").replace("'", "")
-        s = s.replace(",", " ").replace("/", " ")
-        s = re.sub(r"\s+", " ", s).strip()
-        return s
-
-    pattern = re.compile(
-        r"""
-        (?P<key>\b(?:TITLE|MATERIAL)\b)
-        \s*=\s*
-        (?P<val>
-            "(?:[^"\\]|\\.)*"
-            |
-            '(?:[^']|'{2})*'
-            |
-            [^,\s/]+
-        )
-        """,
-        re.VERBOSE,
-    )
-
-    def _repl(m: re.Match) -> str:
-        key = m.group("key")
-        raw_val = m.group("val")
-        decoded = _decode_token(raw_val)
-        sanitized = _sanitize_text(decoded)
-        return f"{key} = '{sanitized}'"
-
-    return pattern.sub(_repl, content)
-
-
 def parse_cfast_file(
     file_path: str | Path, output_path: str | Path | None = None
 ) -> CFASTModel:
@@ -1079,12 +988,6 @@ def parse_cfast_file(
         If the input file doesn't exist.
     ValueError:
         If the file format is invalid or required parameters are missing.
-
-    Warnings
-    --------
-        COMPONENT NAMES (TITLE, MATERIAL, ID, ETC.) SHOULD USE ALPHANUMERIC CHARACTERS ONLY.
-        SPECIAL CHARACTERS LIKE QUOTES AND SLASHES MAY CAUSE PARSING ISSUES AND WILL BE
-        AUTOMATICALLY SANITIZED WHERE POSSIBLE.
 
     Examples
     --------

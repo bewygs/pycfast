@@ -166,7 +166,9 @@ def _format_scalar(value: _Scalar) -> str:
     if isinstance(value, bool):
         return ".TRUE." if value else ".FALSE."
     if isinstance(value, str):
-        return f"'{value}'"
+        # Fortran escapes a quote inside a string by doubling it
+        escaped = value.replace("'", "''")
+        return f"'{escaped}'"
     # int / float – use default str()
     return str(value)
 
