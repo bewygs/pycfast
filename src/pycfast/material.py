@@ -21,7 +21,7 @@ class Material(CFASTComponent):
     Thus, the user needs to define materials for use within a specific simulation. These may
     be from other simulations or input directly from reference sources or test results.
     The thermophysical properties are specified at one condition of temperature, humidity, etc.
-    Only a single layer per boundary is allowed (some previous versions allowed up to three).
+    A compartment surface can use up to three materials, one per layer.
 
     Parameters
     ----------
