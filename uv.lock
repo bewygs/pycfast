@@ -136,6 +136,16 @@ wheels = [
 ]
 
 [[package]]
+name = "cfast-bin"
+version = "7.7.7"
+source = { registry = "https://pypi.org/simple" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/5d/86/f74c9129cd2e95af2edde4846535ac16db34a881a83405225aa13be5b423/cfast_bin-7.7.7-py3-none-macosx_15_0_arm64.whl", hash = "sha256:428e943f7d051077b3dc17af92c5a3acb6e75261229fba4d2cc7f8c567145d91", size = 1050811, upload-time = "2026-12-25T14:33:50.477Z" },
+    { url = "https://files.pythonhosted.org/packages/13/24/03d9688fa2eca3d653140b1a905a95b3394da5b1967302a21a60e9e7d11b/cfast_bin-7.7.7-py3-none-manylinux_2_27_x86_64.whl", hash = "sha256:934e8cbba1332bf85ccfa0fd9b4c570a6a315477a1ac75deccd628c64ed0b268", size = 1342752, upload-time = "2026-12-25T14:33:51.85Z" },
+    { url = "https://files.pythonhosted.org/packages/95/9f/dfd5f7be2b8550be9e8b9dce6f8a46fae3847c2955d8a1e547d16ea65ab8/cfast_bin-7.7.7-py3-none-win_amd64.whl", hash = "sha256:e5b09a941f0a625dc3499608c0724dc5db3b5a764122ae19b034e35b7f1f11e8", size = 1225112, upload-time = "2026-12-25T14:33:53.138Z" },
+]
+
+[[package]]
 name = "cfgv"
 version = "3.4.0"
 source = { registry = "https://pypi.org/simple" }
@@ -1731,6 +1741,9 @@ all = [
     { name = "torch", version = "2.14.1", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "sys_platform == 'darwin'" },
     { name = "torch", version = "2.14.1+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "sys_platform != 'darwin'" },
 ]
+cfast = [
+    { name = "cfast-bin" },
+]
 dev = [
     { name = "coverage" },
     { name = "mypy" },
@@ -1778,6 +1791,7 @@ examples = [
 
 [package.metadata]
 requires-dist = [
+    { name = "cfast-bin", marker = "extra == 'cfast'", specifier = ">=7.7.7,<8" },
     { name = "coverage", marker = "extra == 'all'", specifier = ">=7.13.4" },
     { name = "coverage", marker = "extra == 'dev'", specifier = ">=7.13.4" },
     { name = "dask", marker = "extra == 'all'", specifier = ">=2025.7.0" },
@@ -1845,7 +1859,7 @@ requires-dist = [
     { name = "torch", marker = "extra == 'docs'", specifier = ">=2.8.0", index = "https://download.pytorch.org/whl/cpu" },
     { name = "torch", marker = "extra == 'examples'", specifier = ">=2.8.0", index = "https://download.pytorch.org/whl/cpu" },
 ]
-provides-extras = ["all", "dev", "docs", "examples"]
+provides-extras = ["all", "cfast", "dev", "docs", "examples"]
 
 [[package]]
 name = "pydata-sphinx-theme"

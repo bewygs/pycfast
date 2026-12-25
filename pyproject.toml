@@ -39,6 +39,9 @@ Issues = "https://github.com/bewygs/pycfast/issues"
 Changelog = "https://github.com/bewygs/pycfast/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
+cfast = [
+    "cfast-bin>=7.7.7,<8",
+]
 docs = [
     "pycfast[examples]",
     "ipython>=8.38.0",
@@ -206,6 +209,10 @@ warn_unused_ignores = true
 warn_no_return = true
 warn_unreachable = true
 strict_equality = true
+
+[[tool.mypy.overrides]]
+module = "cfast_bin"
+ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
 module = "tests.*"
