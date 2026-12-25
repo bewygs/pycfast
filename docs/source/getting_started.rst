@@ -162,7 +162,7 @@ run directly from Python:
 
     model = parse_cfast_file("existing_model.in")
 
-.. note::
+.. important::
    When importing existing models, ensure component names (TITLE, MATERIAL, ID, etc.) contain only alphanumeric characters. Special characters like quotes and slashes may cause parsing issues and will be automatically sanitized when possible.
 
 Running Simulations

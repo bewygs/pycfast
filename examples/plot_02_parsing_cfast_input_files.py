@@ -37,7 +37,7 @@ model.save()
 model.view_cfast_input_file()
 
 # %%
-# .. note::
+# .. important::
 #
 #    When importing an existing model, ensure that all component names
 #    (such as TITLE, MATERIAL, ID, etc.) use only alphanumeric characters.

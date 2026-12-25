@@ -114,7 +114,8 @@ results["devices"].head()
 ```
 
 
-**Note:** When importing an existing model, ensure that all component names (such as TITLE, MATERIAL, ID, etc.) use **only alphanumeric characters**. Avoid **special characters** like quotes and slashes, as these may cause parsing issues and will be automatically sanitized where possible.
+> [!IMPORTANT]
+> When importing an existing model, ensure that all component names (such as TITLE, MATERIAL, ID, etc.) use **only alphanumeric characters**. Avoid **special characters** like quotes and slashes, as these may cause parsing issues and will be automatically sanitized where possible.
 
 You can also inspect the model using text-based methods:
 
@@ -130,9 +131,42 @@ Check out the [examples](https://pycfast.org/examples.html) for more usage scena
 
 PyCFAST requires **Python 3.11 or later** *and* a working installation of **[CFAST](https://pages.nist.gov/cfast/) itself**. It is tested against the [verification](https://github.com/bewygs/pycfast/tree/main/tests/verification_tests) and [validation](https://github.com/bewygs/pycfast/tree/main/tests/validation_tests) input files of CFAST **7.7.4** to **7.7.7**. Running them through PyCFAST gives the same results as running them directly in CFAST. These tests check PyCFAST itself, not CFAST's fire physics. Versions below **7.7.4** might work but are not guaranteed to be fully compatible.
 
+### Pip or Conda
+
+On most Linux, macOS and Windows computers, the `cfast` extra installs PyCFAST together with CFAST:
+
+```bash
+pip install "pycfast[cfast]"
+```
+
+> [!NOTE]
+> The executables come from [cfast-bin](https://github.com/bewygs/cfast-bin), an unofficial package maintained by the author of PyCFAST, not by NIST.
+
+PyCFAST can also be installed alone from [PyPI](https://pypi.org/project/pycfast) or [conda-forge](https://anaconda.org/conda-forge/pycfast):
+
+```bash
+pip install pycfast
+```
+
+```bash
+conda install -c conda-forge pycfast
+```
+
+### Source
+
+To install PyCFAST from source, clone the repository and install the required dependencies:
+
+```bash
+git clone https://github.com/bewygs/pycfast.git
+cd pycfast
+python -m pip install .
+```
+
 ### CFAST Installation
 
-CFAST is developed and distributed by NIST, independently of PyCFAST. Install it for your platform below, then make sure `cfast` is available in your PATH.
+Skip this step if you installed the `cfast` extra.
+
+CFAST is developed and distributed by NIST, independently of PyCFAST. Follow the steps for your platform below, then make sure `cfast` is available in your PATH.
 
 - **Windows**: download and run the official installer from the [NIST CFAST downloads page](https://pages.nist.gov/cfast/downloads.html) — older versions are available as `.exe` assets on the [CFAST releases page](https://github.com/firemodels/cfast/releases).
 
@@ -161,28 +195,6 @@ CFAST is developed and distributed by NIST, independently of PyCFAST. Install it
     - CFAST 7.7.5 or later is required on Linux, 7.7.6 or later on macOS.
     - If the build fails, the compiler and flags for each platform target are defined in `Build/CFAST/makefile`. Adjust them there to match your machine.
 
-### Pip or Conda
-
-PyCFAST can be installed from [PyPI](https://pypi.org/project/pycfast) or [conda-forge](https://anaconda.org/conda-forge/pycfast):
-
-```bash
-pip install pycfast
-```
-
-```bash
-conda install -c conda-forge pycfast
-```
-
-### Source
-
-To install PyCFAST from source, clone the repository and install the required dependencies:
-
-```bash
-git clone https://github.com/bewygs/pycfast.git
-cd pycfast
-python -m pip install .
-```
-
 ### Configuring the CFAST Executable
 
 If CFAST is installed in a non-standard location, you can manually specify the path with these methods:
@@ -191,7 +203,7 @@ If CFAST is installed in a non-standard location, you can manually specify the p
 
     ```bash
     export CFAST="/path/to/your/cfast/executable"  # Linux/MacOS
-    set CFAST="C:\path\to\your\cfast\executable"  # Windows (cmd)
+    set "CFAST=C:\path\to\your\cfast\executable"  # Windows (cmd)
     $env:CFAST="C:\path\to\your\cfast\executable"  # Windows (PowerShell)
     ```
 
