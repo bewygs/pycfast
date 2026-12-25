@@ -1,7 +1,7 @@
 # PyCFAST
 
 [![CI Status](https://github.com/bewygs/pycfast/actions/workflows/test.yml/badge.svg)](https://github.com/bewygs/pycfast/actions/workflows/test.yml)
-[![Docs](https://github.com/bewygs/pycfast/actions/workflows/docs.yml/badge.svg)](https://pycfast.org/index.html)
+[![Docs](https://github.com/bewygs/pycfast/actions/workflows/docs.yml/badge.svg)](https://pycfast.org/stable/)
 [![pre-commit.ci status](https://results.pre-commit.ci/badge/github/bewygs/pycfast/main.svg)](https://results.pre-commit.ci/latest/github/bewygs/pycfast/main)
 [![uv](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/uv/main/assets/badge/v0.json)](https://github.com/astral-sh/uv)
 [![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
@@ -124,11 +124,17 @@ model.save()  # writes the CFAST input file to disk
 model.view_cfast_input_file()  # view the generated input file
 ```
 
-Check out the [examples](https://pycfast.org/examples.html) for more usage scenarios.
+Check out the [examples](https://pycfast.org/stable/examples.html) for more usage scenarios.
 
 ## Installation
 
 PyCFAST requires **Python 3.11 or later** *and* a working installation of **[CFAST](https://pages.nist.gov/cfast/) itself**. It is tested against the [verification](https://github.com/bewygs/pycfast/tree/main/tests/verification_tests) and [validation](https://github.com/bewygs/pycfast/tree/main/tests/validation_tests) input files of CFAST **7.7.4** to **7.7.7**. Running them through PyCFAST gives the same results as running them directly in CFAST. These tests check PyCFAST itself, not CFAST's fire physics. Versions below **7.7.4** might work but are not guaranteed to be fully compatible.
+
+| PyCFAST | CFAST 7.7.0–7.7.3 | CFAST 7.7.4–7.7.7 | CFAST 8 |
+|---|---|---|---|
+| 0.2.2 | ✅ | ✅ | ❌ |
+| 0.3.x | ❌ | ✅ | ⚠️ (beta) |
+| 0.4.0 (planned) | ❌ | ❌ | ✅ |
 
 ### CFAST Installation
 
@@ -211,7 +217,7 @@ If CFAST is installed in a non-standard location, you can manually specify the p
 
 ## Documentation
 
-Full documentation, including the API reference and examples, is available online: [PyCFAST Documentation](https://pycfast.org/index.html)
+Full documentation, including the API reference and examples, is available online: [PyCFAST Documentation](https://pycfast.org/stable/)
 
 ## Other CFAST automation tools
 
