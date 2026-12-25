@@ -354,11 +354,11 @@ class CFASTModel:
                * - ``'devices'``
                  - Measurements from devices/targets over time.
                * - ``'masses'``
-                 - Mass flow data for each compartment.
+                 - Mass of each species in the layers of each compartment.
                * - ``'vents'``
                  - Flow data for each vent over time.
                * - ``'walls'``
-                 - Heat transfer data for each wall over time.
+                 - Surface temperatures of the ceiling, walls and floor over time.
                * - ``'zone'``
                  - Zone-specific data.
                * - ``'diagnostics'``

@@ -58,7 +58,7 @@ print(f"Baseline TRGSURT max: {baseline_results['devices']['TRGSURT_1'].max():.2
 print("Current fire parameters:")
 print(f"Heat of combustion: {model.fires[0].heat_of_combustion} kJ/kg")
 print(f"Radiative fraction: {model.fires[0].radiative_fraction}")
-print(f"Soot yield: {model.fires[0].data_table[0][5]}")
+print(f"Soot yield: {model.fires[0].to_dataframe()['SOOT_YIELD'].iloc[0]}")
 
 # %%
 # Step 3: Load Pre-computed Training Data
@@ -437,13 +437,10 @@ import pandas as pd
 
 def run_cfast_simulation(row: pd.Series) -> float:
     """Run one CFAST simulation and return max TRGSURT."""
-    data_table = model.fires[0].data_table
-    temp_data_table = [
-        r[:5] + [row["soot_yield"]] + r[6:] if len(r) > 6 else r for r in data_table
-    ]
+    data_table = model.fires[0].to_dataframe().assign(SOOT_YIELD=row["soot_yield"])
     temp_model = model.update_fire_params(
         fire="n-Decane Test 1_Fire",
-        data_table=temp_data_table,
+        data_table=data_table,
         heat_of_combustion=row["heat_of_combustion"],
         radiative_fraction=row["radiative_fraction"],
     )

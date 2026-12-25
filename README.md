@@ -114,9 +114,6 @@ results["devices"].head()
 ```
 
 
-> [!IMPORTANT]
-> When importing an existing model, ensure that all component names (such as TITLE, MATERIAL, ID, etc.) use **only alphanumeric characters**. Avoid **special characters** like quotes and slashes, as these may cause parsing issues and will be automatically sanitized where possible.
-
 You can also inspect the model using text-based methods:
 
 ```python
