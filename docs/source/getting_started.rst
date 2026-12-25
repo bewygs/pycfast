@@ -32,21 +32,50 @@ You will obtain a ``my_simulation.in`` file saved in your working directory, whi
 Complete Example
 ^^^^^^^^^^^^^^^^
 
-A more complete model with two :class:`~pycfast.Compartment` connected by a :class:`~pycfast.WallVent` and a :class:`~pycfast.Fire` in the first room. Components reference each other with an ID to be able to connect them together.
+A more complete model with two :class:`~pycfast.Compartment` connected by a :class:`~pycfast.WallVent` and a :class:`~pycfast.Fire` in the first room. A second :class:`~pycfast.WallVent` opens to the outside, and a :class:`~pycfast.Material` defines the room surfaces. Components reference each other with an ID to be able to connect them together.
 
 First import the necessary classes to define the components of the model:
 
 .. code-block:: python
 
-    from pycfast import CFASTModel, Compartment, Fire, SimulationEnvironment, WallVent
+    from pycfast import CFASTModel, Compartment, Fire, Material, SimulationEnvironment, WallVent
 
+
+Define a concrete :class:`~pycfast.Material` for the ceilings, walls and floors:
+
+.. code-block:: python
+
+    concrete = Material(
+        id="CONCRETE",
+        material="Concrete",
+        conductivity=1.75,  # W/(m·K)
+        density=2200,       # kg/m³
+        specific_heat=1.0,  # kJ/(kg·K)
+        thickness=0.15,     # m
+    )
 
 Connect two :class:`~pycfast.Compartment` together:
 
 .. code-block:: python
 
-    room1 = Compartment(id="ROOM1", width=5.0, depth=4.0, height=2.7)
-    room2 = Compartment(id="ROOM2", width=4.0, depth=4.0, height=2.7)
+    room1 = Compartment(
+        id="ROOM1",
+        width=5.0,
+        depth=4.0,
+        height=2.7,
+        ceiling_mat_id="CONCRETE",
+        wall_mat_id="CONCRETE",
+        floor_mat_id="CONCRETE",
+    )
+    room2 = Compartment(
+        id="ROOM2",
+        width=4.0,
+        depth=4.0,
+        height=2.7,
+        ceiling_mat_id="CONCRETE",
+        wall_mat_id="CONCRETE",
+        floor_mat_id="CONCRETE",
+    )
 
 
 Door between the two rooms with a :class:`~pycfast.WallVent`:
@@ -56,6 +85,19 @@ Door between the two rooms with a :class:`~pycfast.WallVent`:
     wall_vent = WallVent(
         id="wallvent",
         comps_ids=("ROOM1", "ROOM2"),
+        bottom=0.0,
+        height=2.0,
+        width=0.9,
+        face="RIGHT",
+    )
+
+Door from the second room to the outside, which has the ID ``OUTSIDE``:
+
+.. code-block:: python
+
+    outside_vent = WallVent(
+        id="outsidevent",
+        comps_ids=("ROOM2", "OUTSIDE"),
         bottom=0.0,
         height=2.0,
         width=0.9,
@@ -140,14 +182,15 @@ Then we can create the model with all the components and save it to a file:
 
     model = CFASTModel(
         simulation_environment=SimulationEnvironment(title="Two-Room Fire"),
+        material_properties=[concrete],
         compartments=[room1, room2],
-        wall_vents=[wall_vent],
+        wall_vents=[wall_vent, outside_vent],
         fires=[fire],
         file_name="two_room_fire.in",
     )
     model.save()
 
-Other components (:class:`~pycfast.CeilingFloorVent`, :class:`~pycfast.Device`, :class:`~pycfast.Material`, :class:`~pycfast.MechanicalVent`) follow the same pattern and are documented in the :doc:`API reference <api/index>`.
+Other components (:class:`~pycfast.CeilingFloorVent`, :class:`~pycfast.Device`, :class:`~pycfast.MechanicalVent`) follow the same pattern and are documented in the :doc:`API reference <api/index>`.
 
 Importing Existing Models
 ~~~~~~~~~~~~~~~~~~~~~~~~~
