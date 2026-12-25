@@ -10,6 +10,7 @@ from __future__ import annotations
 import copy
 import logging
 import os
+import re
 import shutil
 import subprocess
 import warnings
@@ -381,11 +382,17 @@ class CFASTModel:
         Warns
         -----
         RuntimeWarning
-            If CFAST execution exceeds the timeout, or if an expected output
-            CSV file is missing, empty, or cannot be read.
+            If CFAST execution exceeds the timeout, if an expected output
+            CSV file is missing, empty, or cannot be read, or if CFAST 7 would
+            read part of the file name as a command-line option.
 
         Warnings
         --------
+        CFAST 7 reads ``-I``, ``-O`` and ``-V`` inside the input file name as
+        command-line options, in upper or lower case. With a name such as
+        ``my-input.in`` or ``room-v2.in``, results can be missing or different.
+        Use ``_`` instead of ``-`` in file names.
+
         Runs executing at the same time must each use a different ``file_name``.
         CFAST names its output files after the input file, so runs sharing a
         ``file_name`` overwrite each other's files and can return the results of
@@ -414,10 +421,28 @@ class CFASTModel:
             self.file_name = file_name
 
         try:
+            # CFAST 7 looks for options in the whole command line, including the
+            # file name, up to the first space or comma. Only the options that
+            # change the CSV files are checked: -I (initialization only),
+            # -O (choice of the CSV files) and -V (validation output).
+            # Can be removed once CFAST 7 is no longer supported: CFAST 8 has no
+            # command-line options (https://github.com/firemodels/cfast/pull/2521).
+            input_name = Path(self.file_name).name
+            option = re.match(r"[^ ,]*(-[iov])", input_name, re.IGNORECASE)
+            if option:
+                warnings.warn(
+                    f"CFAST 7 reads '{option[1]}' in the file name '{input_name}' "
+                    "as a command-line option, so results can be missing or "
+                    "different. Use '_' instead of '-' in the file name.",
+                    RuntimeWarning,
+                    stacklevel=2,
+                )
+
             input_file_path = self._write_input()
             cfast_exe = _resolve_cfast_exe(self.cfast_exe)
-            # cfast and its input files need to be in the same directory
-            # otherwise there is a weird error where only "_zone.csv" is generated
+            # CFAST 7 also reads options in directory names, such as "-o" in
+            # "pytest-of-user" (only "_zone.csv" is written), so it runs in the
+            # directory of the input file and only gets the file name
             cwd = os.path.dirname(input_file_path)
 
             # Remove outputs left by a previous run with the same file_name,
