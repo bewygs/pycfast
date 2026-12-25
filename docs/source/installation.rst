@@ -6,10 +6,105 @@ itself. It is tested against the verification and validation input files of CFAS
 them through PyCFAST gives the same results as running them directly in CFAST. These tests check PyCFAST itself,
 not CFAST's fire physics. Versions below **7.7.4** might work but are not guaranteed to be fully compatible.
 
-1. Install CFAST
+1. Set up a Python environment
+------------------------------
+
+It is recommended to install PyCFAST inside a virtual environment. Create one with ``venv`` or ``conda``:
+
+.. tab-set::
+
+   .. tab-item:: venv (Linux/macOS)
+      :sync: venv-unix
+
+      Python 3 is usually installed by default on Linux. On macOS install it with
+      ``brew install python`` or from the
+      `official website <https://www.python.org/downloads/macos/>`__. Then create a
+      virtual environment from the terminal and activate it:
+
+      .. code-block:: bash
+
+         python -m venv .venv
+         source .venv/bin/activate
+
+   .. tab-item:: venv (Windows)
+      :sync: venv-win
+
+      Install the 64-bit version of Python 3 from the
+      `official website <https://www.python.org/downloads/windows/>`__. Then create a
+      virtual environment from the command prompt and activate it:
+
+      .. code-block:: bat
+
+         python -m venv .venv
+         .venv\Scripts\activate
+
+   .. tab-item:: conda
+      :sync: conda
+
+      `Miniforge <https://conda-forge.org/download/>`_ is the recommended way to install
+      ``conda``. Then open the terminal and create a new environment and activate it:
+
+      .. code-block:: bash
+
+         conda create -n pycfast python=3.14
+         conda activate pycfast
+
+2. Install PyCFAST
+------------------
+
+With the environment activated, install PyCFAST from PyPI or conda-forge:
+
+.. tab-set::
+
+   .. tab-item:: pip
+      :sync: pip
+
+      PyCFAST is available on `PyPI <https://pypi.org/project/pycfast>`_. To install it together with CFAST, use
+      the ``cfast`` extra:
+
+      .. code-block:: bash
+
+         pip install "pycfast[cfast]"
+
+      This works on Linux (x86_64), macOS 15 or later (Apple Silicon) and Windows (x64).
+
+      .. note::
+
+         The executables come from `cfast-bin <https://github.com/bewygs/cfast-bin>`_, an unofficial package
+         maintained by the author of PyCFAST, not by NIST.
+
+      To install PyCFAST alone:
+
+      .. code-block:: bash
+
+         pip install pycfast
+
+   .. tab-item:: conda
+      :sync: conda
+
+      PyCFAST is available on the `conda-forge <https://anaconda.org/conda-forge/pycfast>`_ channel:
+
+      .. code-block:: bash
+
+         conda install -c conda-forge pycfast
+
+   .. tab-item:: source
+      :sync: source
+
+      To install the latest development version, clone the repository and install it:
+
+      .. code-block:: bash
+
+         git clone https://github.com/bewygs/pycfast.git
+         cd pycfast
+         python -m pip install .
+
+3. Install CFAST
 ----------------
 
-CFAST is developed and distributed by NIST, independently of PyCFAST. Install it for your platform below,
+Skip this step if you installed the ``cfast`` extra.
+
+CFAST is developed and distributed by NIST, independently of PyCFAST. Follow the steps for your platform below,
 then make sure ``cfast`` is available in your PATH.
 
 .. tab-set::
@@ -84,89 +179,13 @@ then make sure ``cfast`` is available in your PATH.
       flags for each platform target are defined in ``Build/CFAST/makefile``. Adjust them there to
       match your machine.
 
-2. Set up a Python environment
-------------------------------
-
-It is recommended to install PyCFAST inside a virtual environment. Create one with ``venv`` or ``conda``:
-
-.. tab-set::
-
-   .. tab-item:: venv (Linux/macOS)
-      :sync: venv-unix
-
-      Python 3 is usually installed by default on Linux. On macOS install it with
-      ``brew install python`` or from the
-      `official website <https://www.python.org/downloads/macos/>`__. Then create a
-      virtual environment from the terminal and activate it:
-
-      .. code-block:: bash
-
-         python -m venv .venv
-         source .venv/bin/activate
-
-   .. tab-item:: venv (Windows)
-      :sync: venv-win
-
-      Install the 64-bit version of Python 3 from the
-      `official website <https://www.python.org/downloads/windows/>`__. Then create a
-      virtual environment from the command prompt and activate it:
-
-      .. code-block:: bat
-
-         python -m venv .venv
-         .venv\Scripts\activate
-
-   .. tab-item:: conda
-      :sync: conda
-
-      `Miniforge <https://conda-forge.org/download/>`_ is the recommended way to install
-      ``conda``. Then open the terminal and create a new environment and activate it:
-
-      .. code-block:: bash
-
-         conda create -n pycfast python=3.14
-         conda activate pycfast
-
-3. Install PyCFAST
-------------------
-
-With the environment activated, install PyCFAST from PyPI or conda-forge:
-
-.. tab-set::
-
-   .. tab-item:: pip
-      :sync: pip
-
-      PyCFAST is available on `PyPI <https://pypi.org/project/pycfast>`_:
-
-      .. code-block:: bash
-
-         pip install pycfast
-
-   .. tab-item:: conda
-      :sync: conda
-
-      PyCFAST is available on the `conda-forge <https://anaconda.org/conda-forge/pycfast>`_ channel:
-
-      .. code-block:: bash
-
-         conda install -c conda-forge pycfast
-
-   .. tab-item:: source
-      :sync: source
-
-      To install the latest development version, clone the repository and install it:
-
-      .. code-block:: bash
-
-         git clone https://github.com/bewygs/pycfast.git
-         cd pycfast
-         python -m pip install .
-
 4. Configure the CFAST executable
 ----------------------------------
 
-If CFAST is installed in a non-standard location, you can specify its path in three ways:
+By default, PyCFAST uses the CFAST installed with the ``cfast`` extra. Without the extra, it uses the ``cfast``
+command found in your PATH.
+
+To use another CFAST executable, set its path in one of these three ways:
 
 **1. Environment variable (shell)**
 
@@ -184,7 +203,7 @@ If CFAST is installed in a non-standard location, you can specify its path in th
 
       .. code-block:: bat
 
-         set CFAST="C:\path\to\your\cfast\executable"
+         set "CFAST=C:\path\to\your\cfast\executable"
 
    .. tab-item:: Windows (PowerShell)
       :sync: windows-ps
