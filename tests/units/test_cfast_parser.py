@@ -7,11 +7,7 @@ from unittest.mock import Mock, mock_open, patch
 
 import pytest
 
-from pycfast.parsers import (
-    CFASTParser,
-    parse_cfast_file,
-    sanitize_cfast_title_and_material,
-)
+from pycfast.parsers import CFASTParser, parse_cfast_file
 
 """
 Tests for the CFAST parser module.
@@ -1097,66 +1093,35 @@ class TestCFASTParser:
             parser._parse_device_block({"ID": "device1", "COMP_ID": "comp1"})
 
 
-class TestSanitizeCFASTTitleAndMaterial:
-    """Test class for sanitize_cfast_title_and_material function."""
-
-    def test_sanitize_title_with_quotes(self):
-        """Test sanitizing TITLE with quotes."""
-        content = "&HEAD TITLE = 'Test, Title/With \"Special\" Chars' /"
-        result = sanitize_cfast_title_and_material(content)
-        assert "TITLE = 'Test Title With Special Chars'" in result
-
-    def test_sanitize_material_with_special_chars(self):
-        """Test sanitizing MATERIAL with special characters."""
-        content = "&MATL MATERIAL = 'Gypsum, Board/Wall \"Material\"' /"
-        result = sanitize_cfast_title_and_material(content)
-        assert "MATERIAL = 'Gypsum Board Wall Material'" in result
-
-    def test_sanitize_double_quotes(self):
-        """Test sanitizing with double quotes."""
-        content = '&HEAD TITLE = "Test, Title/With Special Chars" /'
-        result = sanitize_cfast_title_and_material(content)
-        assert "TITLE = 'Test Title With Special Chars'" in result
-
-    def test_sanitize_no_quotes(self):
-        """Test sanitizing unquoted values."""
-        content = "&HEAD TITLE = TestTitle /"
-        result = sanitize_cfast_title_and_material(content)
-        assert "TITLE = 'TestTitle'" in result
-
-    def test_sanitize_multiple_values(self):
-        """Test sanitizing multiple TITLE/MATERIAL values."""
-        content = """&HEAD TITLE = 'Test, Title' /
-                     &MATL MATERIAL = 'Steel/Plate' /"""
-        result = sanitize_cfast_title_and_material(content)
-        assert "TITLE = 'Test Title'" in result
-        assert "MATERIAL = 'Steel Plate'" in result
-
-    def test_sanitize_leaves_other_params_unchanged(self):
-        """Test that other parameters are left unchanged."""
-        content = (
-            "&HEAD TITLE = 'Test, Title' VERSION = 7600, OTHER = 'value, with/chars' /"
-        )
-        result = sanitize_cfast_title_and_material(content)
-        assert "TITLE = 'Test Title'" in result
-        assert "VERSION = 7600" in result
-        assert "OTHER = 'value, with/chars'" in result  # Should be unchanged
-
-    def test_sanitize_collapsed_whitespace(self):
-        """Test that multiple whitespaces are collapsed."""
-        content = "&HEAD TITLE = 'Test    Multiple   Spaces' /"
-        result = sanitize_cfast_title_and_material(content)
-        assert "TITLE = 'Test Multiple Spaces'" in result
-
-    def test_sanitize_doubled_apostrophes(self):
-        """Test handling of doubled apostrophes."""
-        content = "&HEAD TITLE = 'Test''s Title' /"
-        result = sanitize_cfast_title_and_material(content)
-        assert "TITLE = 'Tests Title'" in result
-
-
 class TestParseCFASTFile:
     """Test class for parse_cfast_file function."""
+
+    @pytest.mark.parametrize(
+        "name", ["Bob's room", 'Room "A"', "GYP1/2", "Wood, oak (3/4 in)"]
+    )
+    def test_special_characters_round_trip(self, tmp_path: Path, name: str):
+        """Test that names with special characters survive parsing and saving."""
+        value = name.replace("'", "''")
+        source = tmp_path / "source.in"
+        source.write_text(
+            f"&HEAD VERSION = 7700, TITLE = '{value}' /\n"
+            "&TIME SIMULATION = 60 /\n"
+            f"&MATL ID = '{value}' MATERIAL = '{value}', CONDUCTIVITY = 0.16"
+            " DENSITY = 790 SPECIFIC_HEAT = 0.9, THICKNESS = 0.016 EMISSIVITY = 0.9 /\n"
+            f"&COMP ID = '{value}' DEPTH = 4 HEIGHT = 3 WIDTH = 4"
+            f" WALL_MATL_ID = '{value}' WALL_THICKNESS = 0.016 ORIGIN = 0, 0, 0 /\n"
+            f"&VENT TYPE = 'WALL' ID = 'V1' COMP_IDS = '{value}', 'OUTSIDE'"
+            " BOTTOM = 0 HEIGHT = 2 WIDTH = 1 FACE = 'FRONT' OFFSET = 1 /\n"
+        )
+        saved = tmp_path / "saved.in"
+        parse_cfast_file(source, saved).save()
+
+        model = parse_cfast_file(saved)
+        assert model.simulation_environment.title == name
+        assert model.material_properties[0].id == name
+        assert model.material_properties[0].material == name
+        assert model.compartments[0].id == name
+        assert model.wall_vents[0].comps_ids == (name, "OUTSIDE")
 
     def test_parse_cfast_file_success(self):
         """Test successful parsing using convenience function."""
