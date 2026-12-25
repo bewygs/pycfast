@@ -964,12 +964,10 @@ class Fire(CFASTComponent):
         details = []
 
         if peak_hrr > 0:
-            if peak_hrr >= 1000000:  # >= 1 MW
-                details.append(f"peak: {peak_hrr / 1000000:.1f} MW")
-            elif peak_hrr >= 1000:  # >= 1 kW
-                details.append(f"peak: {peak_hrr / 1000:.0f} kW")
+            if peak_hrr >= 1000:
+                details.append(f"peak: {peak_hrr / 1000:.1f} MW")
             else:
-                details.append(f"peak: {peak_hrr:.0f} W")
+                details.append(f"peak: {peak_hrr:g} kW")
 
         if duration > 0:
             if duration >= 3600:  # >= 1 hour
