@@ -1204,6 +1204,8 @@ class TestParseCFASTFile:
             " EXTERIOR_O2_MASS_FRACTION = 0.21 /\n"
             "&COMP ID = 'R1' DEPTH = 4 HEIGHT = 3 WIDTH = 4 ORIGIN = 0, 0, 0"
             " FLOW_COEFFICIENT = 0.05 /\n"
+            "&VENT TYPE = 'WALL' ID = 'V1' COMP_IDS = 'R1', 'OUTSIDE' BOTTOM = 0"
+            " HEIGHT = 2 WIDTH = 1 FACE = 'FRONT' OFFSET = 1 FLOW_COEFFICIENT = 0.3 /\n"
         )
         saved = tmp_path / "saved.in"
         parse_cfast_file(source, saved).save()
@@ -1212,6 +1214,7 @@ class TestParseCFASTFile:
         assert model.simulation_environment.interior_o2_mass_fraction == 0.18
         assert model.simulation_environment.exterior_o2_mass_fraction == 0.21
         assert model.compartments[0].flow_coefficient == 0.05
+        assert model.wall_vents[0].flow_coefficient == 0.3
 
     def test_parse_cfast_file_success(self):
         """Test successful parsing using convenience function."""

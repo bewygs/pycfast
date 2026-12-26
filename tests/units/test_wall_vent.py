@@ -130,6 +130,14 @@ class TestWallVent:
         with pytest.raises(ValueError, match=r"must be in \[0, 1\]"):
             make_wall_vent(**{param: 1.5})  # type: ignore[arg-type]
 
+    @pytest.mark.parametrize("value", [-0.1, 1.5])
+    def test_init_flow_coefficient_out_of_range(self, make_wall_vent, value: float):
+        """Test that initialization fails with flow_coefficient outside [0, 1]."""
+        with pytest.raises(
+            ValueError, match=r"flow_coefficient=.* must be in \[0, 1\]"
+        ):
+            make_wall_vent(flow_coefficient=value)
+
     def test_init_fraction_values_out_of_range(self, make_wall_vent):
         """Test that initialization fails with fraction values outside [0, 1]."""
         with pytest.raises(ValueError, match=r"must be in \[0, 1\]"):
@@ -225,6 +233,12 @@ class TestWallVent:
         assert "FACE = 'RIGHT'" in result
         assert "OFFSET = 1.0" in result
         assert "None" not in result
+
+    def test_to_input_string_flow_coefficient(self, make_wall_vent):
+        """Test that FLOW_COEFFICIENT is written only when set."""
+        vent = make_wall_vent(flow_coefficient=0.3)
+        assert "FLOW_COEFFICIENT = 0.3" in vent.to_input_string()
+        assert "FLOW_COEFFICIENT" not in make_wall_vent().to_input_string()
 
     def test_to_input_string_with_outside(self):
         """Test input string generation with outside compartment."""
