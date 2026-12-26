@@ -341,6 +341,30 @@ class TestCFASTParser:
         finally:
             os.unlink(temp_file)
 
+    def test_parse_file_with_unknown_keys(self, tmp_path: Path) -> None:
+        """Test that each unknown key warns once per block type, except FYI and VERSION."""
+        source = tmp_path / "source.in"
+        source.write_text(
+            "&HEAD VERSION = 7700, TITLE = 'Test' /\n"
+            "&MISC overwrite = .TRUE. /\n"
+            "&COMP ID = 'R1' DEPTH = 4 HEIGHT = 3 WIDTH = 4 ORIGIN = 0, 0, 0"
+            " FYI = 'comment' WIDHT = 5 /\n"
+            "&COMP ID = 'R2' DEPTH = 4 HEIGHT = 3 WIDTH = 4 ORIGIN = 4, 0, 0"
+            " WIDHT = 5 /\n"
+            "&VENT TYPE = 'WALL' ID = 'V1' COMP_IDS = 'R1', 'R2' BOTTOM = 0"
+            " HEIGHT = 2 WIDTH = 1 FACE = 'RIGHT' OFFSET = 1 WIDHT = 5 /\n"
+        )
+        with pytest.warns(UserWarning) as record:
+            CFASTParser().parse_file(source)
+        assert [str(w.message) for w in record] == [
+            f"&{block}: key '{key}' is not supported by PyCFAST and is ignored."
+            for block, key in [
+                ("MISC", "OVERWRITE"),
+                ("COMP", "WIDHT"),
+                ("VENT", "WIDHT"),
+            ]
+        ]
+
     # can be removed with SurfaceConnection in PyCFAST 0.4.0
     def test_parse_file_keeps_conn_blocks(self, tmp_path: Path) -> None:
         """Test that &CONN blocks are parsed and written back on save."""
