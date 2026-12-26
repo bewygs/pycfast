@@ -10,7 +10,7 @@ from __future__ import annotations
 import warnings
 
 from ._base_component import CFASTComponent
-from .utils.namelist import NamelistRecord
+from .utils.namelist import NUMBER_TYPES, NamelistRecord
 
 
 class Device(CFASTComponent):
@@ -320,7 +320,7 @@ class Device(CFASTComponent):
             raise ValueError(
                 "location must be a sequence of 3 numbers representing (x, y, z) position."
             )
-        if not all(isinstance(coord, int | float) for coord in self.location):
+        if not all(isinstance(coord, NUMBER_TYPES) for coord in self.location):
             raise TypeError(
                 f"Device '{self.id}': location coordinates must be numbers "
                 "(int or float)."
@@ -350,7 +350,7 @@ class Device(CFASTComponent):
                     raise ValueError(
                         "normal must be a sequence of 3 numbers representing (nx, ny, nz)."
                     )
-                if not all(isinstance(n, int | float) for n in self.normal):
+                if not all(isinstance(n, NUMBER_TYPES) for n in self.normal):
                     raise TypeError(
                         f"Device '{self.id}': normal components must be numbers "
                         "(int or float)."

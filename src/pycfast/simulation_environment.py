@@ -7,10 +7,11 @@ conditions and simulation time for the CFAST input file.
 
 from __future__ import annotations
 
+import math
 import warnings
 
 from ._base_component import CFASTComponent
-from .utils.namelist import NamelistRecord
+from .utils.namelist import INT_TYPES, NUMBER_TYPES, NamelistRecord
 
 
 class SimulationEnvironment(CFASTComponent):
@@ -31,19 +32,19 @@ class SimulationEnvironment(CFASTComponent):
         a title. The title is optional and may consist of letters, numbers, and/or
         symbols and may be up to 128 characters. All output files will be tagged with
         this character string.
-    time_simulation : int, optional
-        The length of time over which the simulation takes place.
-        Default units: s, default value: 900 s.
-    print : int, optional
+    time_simulation : float, optional
+        The length of time over which the simulation takes place. CFAST truncates it
+        to whole seconds. Default units: s, default value: 900 s.
+    print : float, optional
         The time interval between each printing of the output data. If equal to zero,
         no output values will appear. Default units: s, default value: 60 s.
-    smokeview : int, optional
+    smokeview : float, optional
         CFAST can output a subset of the results in a format compatible with the
         visualization program Smokeview. This input defines the time interval between
         outputs of the model results in a Smokeview-compatible format. A value greater
         than zero must be used if the Smokeview output is desired. Default units: s,
         default value: 15 s.
-    spreadsheet : int, optional
+    spreadsheet : float, optional
         CFAST can output the results of the simulation in a set of comma-delimited
         spreadsheet files. This parameter defines the time interval between these outputs.
         A value greater than zero must be used if the spreadsheet files are desired.
@@ -125,10 +126,10 @@ class SimulationEnvironment(CFASTComponent):
     def __init__(
         self,
         title: str,
-        time_simulation: int | None = 900,
-        print: int | None = 60,
-        smokeview: int | None = 15,
-        spreadsheet: int | None = 15,
+        time_simulation: float | None = 900,
+        print: float | None = 60,
+        smokeview: float | None = 15,
+        spreadsheet: float | None = 15,
         init_pressure: float | None = 101325,
         relative_humidity: float | None = 50,
         interior_temperature: float | None = 20,
@@ -177,6 +178,7 @@ class SimulationEnvironment(CFASTComponent):
         -----
         UserWarning
             If title exceeds 128 characters (will be truncated by CFAST),
+            time_simulation is not a whole number (will be truncated by CFAST),
             relative_humidity is outside [0, 100] %,
             or an ambient temperature is below 0 °C.
         """
@@ -188,10 +190,20 @@ class SimulationEnvironment(CFASTComponent):
             ("print", self.print),
             ("smokeview", self.smokeview),
             ("spreadsheet", self.spreadsheet),
-            ("max_iteration", self.max_iteration),
         ):
-            if val is not None and (not isinstance(val, int) or isinstance(val, bool)):
-                raise TypeError(f"{param} must be an int, got {type(val).__name__}.")
+            if val is not None and (
+                not isinstance(val, NUMBER_TYPES) or isinstance(val, bool)
+            ):
+                raise TypeError(f"{param} must be a number, got {type(val).__name__}.")
+
+        if self.max_iteration is not None and (
+            not isinstance(self.max_iteration, INT_TYPES)
+            or isinstance(self.max_iteration, bool)
+        ):
+            raise TypeError(
+                "max_iteration must be an int, "
+                f"got {type(self.max_iteration).__name__}."
+            )
 
         for param, fval in (
             ("init_pressure", self.init_pressure),
@@ -203,7 +215,7 @@ class SimulationEnvironment(CFASTComponent):
             ("max_time_step", self.max_time_step),
             ("lower_oxygen_limit", self.lower_oxygen_limit),
         ):
-            if fval is not None and not isinstance(fval, (int, float)):
+            if fval is not None and not isinstance(fval, NUMBER_TYPES):
                 raise TypeError(f"{param} must be a number, got {type(fval).__name__}.")
 
         if self.adiabatic is not None and not isinstance(self.adiabatic, bool):
@@ -213,7 +225,7 @@ class SimulationEnvironment(CFASTComponent):
 
         if self.specific_extinction is not None and (
             not isinstance(self.specific_extinction, tuple)
-            or not all(isinstance(v, (int, float)) for v in self.specific_extinction)
+            or not all(isinstance(v, NUMBER_TYPES) for v in self.specific_extinction)
         ):
             raise TypeError(
                 "specific_extinction must be a sequence of numbers, "
@@ -228,9 +240,17 @@ class SimulationEnvironment(CFASTComponent):
             )
 
         if self.time_simulation is not None:
-            if self.time_simulation <= 0:
+            if not 0 < self.time_simulation < math.inf:
                 raise ValueError(
-                    f"time_simulation must be positive, got {self.time_simulation}."
+                    "time_simulation must be positive and finite, "
+                    f"got {self.time_simulation}."
+                )
+            if self.time_simulation % 1 != 0:
+                warnings.warn(
+                    f"time_simulation={self.time_simulation} is not a whole number; "
+                    f"CFAST truncates it to {int(self.time_simulation)} s.",
+                    UserWarning,
+                    stacklevel=2,
                 )
 
         for param, val in (
@@ -238,8 +258,8 @@ class SimulationEnvironment(CFASTComponent):
             ("smokeview", self.smokeview),
             ("spreadsheet", self.spreadsheet),
         ):
-            if val is not None and val < 0:
-                raise ValueError(f"{param} must be >= 0, got {val}.")
+            if val is not None and not 0 <= val < math.inf:
+                raise ValueError(f"{param} must be >= 0 and finite, got {val}.")
 
         if self.init_pressure is not None and self.init_pressure <= 0:
             raise ValueError(

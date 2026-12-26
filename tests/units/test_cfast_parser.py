@@ -94,6 +94,23 @@ class TestCFASTParser:
         finally:
             os.unlink(temp_file)
 
+    def test_parse_file_with_float_times(self, tmp_path: Path):
+        """Test that decimal times are read and written back unchanged."""
+        input_file = tmp_path / "float_times.in"
+        input_file.write_text(
+            "&HEAD VERSION = 7700, TITLE = 'Float times' /\n"
+            "&TIME SIMULATION = 60., PRINT = 0.5, SMOKEVIEW = 15., SPREADSHEET = 7.5 /\n"
+            "&COMP ID = 'Room1', DEPTH = 5, HEIGHT = 3, WIDTH = 4, ORIGIN = 0, 0, 0 /\n"
+            "&TAIL /\n"
+        )
+
+        model = parse_cfast_file(input_file)
+
+        assert (
+            "&TIME SIMULATION = 60.0 PRINT = 0.5 SMOKEVIEW = 15.0 SPREADSHEET = 7.5 /"
+            in model.simulation_environment.to_input_string()
+        )
+
     def test_parse_file_with_materials(self):
         """Test parsing a file with material properties."""
         content_with_materials = """&HEAD VERSION = 7600, TITLE = 'Material Test' /

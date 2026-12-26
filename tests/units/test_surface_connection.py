@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import numpy as np
 import pytest
 
 from pycfast.surface_connection import SurfaceConnection
@@ -93,6 +94,11 @@ class TestSurfaceConnection:
         """Test that WALL connection fails without a fraction value."""
         with pytest.raises(ValueError, match="WALL connection requires a fraction"):
             SurfaceConnection(conn_type="WALL", comp_id="ROOM1", comp_ids="ROOM2")
+
+    def test_init_wall_numpy_fraction(self):
+        """Test that a NumPy fraction is accepted."""
+        conn = SurfaceConnection.wall_connection("ROOM1", "ROOM2", np.float32(0.25))
+        assert "F = 0.25 " in conn.to_input_string()
 
     def test_init_wall_fraction_not_numeric(self):
         """Test that WALL connection fails when fraction is not numeric."""

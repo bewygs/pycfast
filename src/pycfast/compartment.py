@@ -9,7 +9,7 @@ the CFAST simulation.
 from __future__ import annotations
 
 from ._base_component import CFASTComponent
-from .utils.namelist import NamelistRecord
+from .utils.namelist import INT_TYPES, NamelistRecord
 
 
 def _as_list(val: str | float | list | None) -> list:
@@ -208,11 +208,18 @@ class Compartment(CFASTComponent):
         ------
         TypeError
             If leak_area_ratio, cross_sect_areas, cross_sect_heights or grid
-            are not of the expected sequence type, or if a grid value is not
-            an int.
+            are not of the expected sequence type, if a grid value is not
+            an int, or if shaft or hall is not a bool.
         ValueError
             If any attribute violates the constraints.
         """
+        for param, flag in (("shaft", self.shaft), ("hall", self.hall)):
+            if flag is not None and not isinstance(flag, bool):
+                raise TypeError(
+                    f"Compartment '{self.id}': {param} must be a bool, "
+                    f"got {type(flag).__name__}."
+                )
+
         if self.shaft is True and self.hall is True:
             raise ValueError(
                 f"Compartment '{self.id}': shaft and hall cannot both be True."
@@ -313,7 +320,7 @@ class Compartment(CFASTComponent):
             ("grid_y", self.grid[1]),
             ("grid_z", self.grid[2]),
         ):
-            if not isinstance(val, int):
+            if not isinstance(val, INT_TYPES):
                 raise TypeError(
                     f"Compartment '{self.id}': {g} must be an int, "
                     f"got {type(val).__name__}."

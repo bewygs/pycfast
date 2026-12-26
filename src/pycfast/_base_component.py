@@ -5,6 +5,8 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from typing import Any, ClassVar
 
+import numpy as np
+
 
 class CFASTComponent(ABC):
     """Base class for all CFAST components."""
@@ -16,6 +18,14 @@ class CFASTComponent(ABC):
 
     def __setattr__(self, key: str, value: Any) -> None:
         """Set an attribute, validating the component if already initialized."""
+        # data_table checks its own arrays
+        if (
+            isinstance(value, np.ndarray)
+            and value.ndim == 1
+            and value.dtype.kind in "iuf"
+            and key != "data_table"
+        ):
+            value = list(value)
         if isinstance(value, list) and key in self._TUPLE_FIELDS:
             value = tuple(value)
         object.__setattr__(self, key, value)

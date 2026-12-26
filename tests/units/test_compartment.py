@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import numpy as np
 import pytest
 
 from pycfast.compartment import Compartment
@@ -75,6 +76,12 @@ class TestCompartment:
         assert comp.cross_sect_heights == [1.0, 2.0]
         assert comp.grid == (20, 30, 40)
 
+    @pytest.mark.parametrize("param", ["shaft", "hall"])
+    def test_init_shaft_or_hall_not_bool(self, param: str):
+        """Test that a shaft or hall that is not a bool raises TypeError."""
+        with pytest.raises(TypeError, match=f"{param} must be a bool"):
+            Compartment(id="ROOM1", **{param: np.True_})  # type: ignore[arg-type]
+
     def test_init_shaft_and_hall_both_true(self):
         """Test that initialization fails when both shaft and hall are True."""
         with pytest.raises(ValueError, match="shaft and hall cannot both be True"):
@@ -135,6 +142,24 @@ class TestCompartment:
         """Test that a non-integer grid value raises TypeError."""
         with pytest.raises(TypeError, match="grid_x must be an int"):
             Compartment(id="ROOM1", grid=(50.0, 50, 50))  # type: ignore[arg-type]
+
+    def test_numpy_arrays(self):
+        """Test that NumPy arrays are written as lists of numbers."""
+        comp = Compartment(
+            id="ROOM1",
+            ceiling_mat_id=["GYPSUM", "CONCRETE"],
+            ceiling_thickness=np.array([0.016, 0.1]),  # type: ignore[arg-type]
+            cross_sect_areas=np.array([10.0, 15.0]),  # type: ignore[arg-type]
+            cross_sect_heights=np.array([0.0, 2.0]),  # type: ignore[arg-type]
+            leak_area_ratio=np.array([0.5, 0.25]),  # type: ignore[arg-type]
+            grid=np.array([10, 20, 30]),  # type: ignore[arg-type]
+        )
+        result = comp.to_input_string()
+        assert "CEILING_THICKNESS = 0.016, 0.1 " in result
+        assert "CROSS_SECT_AREAS = 10.0, 15.0 " in result
+        assert "CROSS_SECT_HEIGHTS = 0.0, 2.0 " in result
+        assert "LEAK_AREA_RATIO = 0.5, 0.25 " in result
+        assert "GRID = 10, 20, 30 " in result
 
     @pytest.mark.parametrize("param", ["width", "depth", "height"])
     def test_negative_dimension(self, param: str):

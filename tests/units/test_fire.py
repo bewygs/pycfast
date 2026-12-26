@@ -102,6 +102,36 @@ class TestFire:
             assert fire.location == (2.0, 3.0)
             assert isinstance(fire.location, tuple)
 
+    def test_numpy_location(self):
+        """Test that a NumPy location is accepted, at init and on update."""
+        fire = Fire(
+            id="FIRE1",
+            comp_id="ROOM1",
+            fire_id="POLYURETHANE",
+            location=np.array([2.0, 3.0]),  # type: ignore[arg-type]
+        )
+        assert "LOCATION = 2.0, 3.0 " in fire.to_instance_string()
+        fire.location = np.array([1, 2])  # type: ignore[assignment]
+        assert "LOCATION = 1, 2 " in fire.to_instance_string()
+
+    @pytest.mark.parametrize(
+        "location", [np.array([True, False]), np.ones((2, 2)), np.array(1.0)]
+    )
+    def test_init_invalid_numpy_location(self, location: np.ndarray):
+        """Test that only 1-D arrays of numbers are accepted as a location."""
+        with pytest.raises(TypeError, match="location must be a sequence"):
+            Fire(
+                id="FIRE1",
+                comp_id="ROOM1",
+                fire_id="POLYURETHANE",
+                location=location,  # type: ignore[arg-type]
+            )
+
+    def test_numpy_set_point_keeps_decimals(self, make_fire):
+        """Test that a NumPy set_point is not truncated to an integer."""
+        fire = make_fire(ignition_criterion="TIME", set_point=np.float32(100.5))
+        assert "SETPOINT = 100.5 " in fire.to_instance_string()
+
     def test_init_invalid_location_type(self):
         """Test that initialization fails when location is not a sequence."""
         with pytest.raises(TypeError, match="location must be a sequence"):
@@ -568,6 +598,9 @@ class TestFireDataTableFormats:
     def test_data_table_numpy_array_wrong_dimensions(self):
         """Test that 1D NumPy array raises error."""
         data_array = np.array([0, 1000, 0.5, 1.0, 0.01, 0.01, 0, 0, 0])  # 1D array
+        defn = FireDefinition(fire_id="WOOD")
+        with pytest.raises(ValueError, match="NumPy array must be 2-dimensional"):
+            defn.data_table = data_array  # type: ignore[assignment]
         with pytest.raises(ValueError, match="NumPy array must be 2-dimensional"):
             Fire(
                 id="FIRE1",

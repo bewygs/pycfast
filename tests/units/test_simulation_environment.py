@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import numpy as np
 import pytest
 
 from pycfast.simulation_environment import SimulationEnvironment
@@ -221,16 +222,23 @@ class TestSimulationEnvironment:
             pytest.param({"title": 123}, "title must be a str", id="title-not-str"),
             pytest.param(
                 {"time_simulation": "900"},
-                "time_simulation must be an int",
+                "time_simulation must be a number",
                 id="time-str",
             ),
-            pytest.param({"print": 10.0}, "print must be an int", id="print-float"),
             pytest.param(
-                {"smokeview": True}, "smokeview must be an int", id="smokeview-bool"
+                {"smokeview": True}, "smokeview must be a number", id="smokeview-bool"
+            ),
+            pytest.param(
+                {"print": np.True_}, "print must be a number", id="print-numpy-bool"
+            ),
+            pytest.param(
+                {"max_iteration": True},
+                "max_iteration must be an int",
+                id="max-iteration-bool",
             ),
             pytest.param(
                 {"spreadsheet": "10"},
-                "spreadsheet must be an int",
+                "spreadsheet must be a number",
                 id="spreadsheet-str",
             ),
             pytest.param(
@@ -273,6 +281,38 @@ class TestSimulationEnvironment:
         base = {"title": "Test"} if "title" not in kwargs else {}
         with pytest.raises(TypeError, match=match):
             SimulationEnvironment(**base, **kwargs)  # type: ignore[arg-type]
+
+    @pytest.mark.parametrize(
+        ("kwargs", "expected"),
+        [
+            ({"time_simulation": np.int64(60)}, "SIMULATION = 60"),
+            ({"print": np.float32(0.1)}, "PRINT = 0.1"),
+            ({"spreadsheet": 7.5}, "SPREADSHEET = 7.5"),
+            ({"max_iteration": np.int64(100)}, "MAX_ITERATION = 100"),
+            ({"init_pressure": np.float32(1e5)}, "PRESSURE = 100000.0"),
+            (
+                {"specific_extinction": np.array([8700.0, 4400.0], dtype=np.float32)},
+                "SPECIFIC_EXTINCTION = 8700.0, 4400.0",
+            ),
+        ],
+    )
+    def test_float_and_numpy_values(self, kwargs: dict, expected: str):
+        """Test that float and NumPy values are accepted and written unchanged."""
+        sim_env = SimulationEnvironment(title="Test", **kwargs)
+        assert f"{expected} " in sim_env.to_input_string()
+
+    def test_init_time_simulation_truncated_by_cfast(self):
+        """Test that a time_simulation that CFAST truncates raises a warning."""
+        with pytest.warns(UserWarning, match="CFAST truncates it to 60 s"):
+            sim_env = SimulationEnvironment(title="Test", time_simulation=60.7)
+        assert "SIMULATION = 60.7 " in sim_env.to_input_string()
+
+    @pytest.mark.parametrize("value", [float("nan"), float("inf")])
+    @pytest.mark.parametrize("param", ["time_simulation", "print"])
+    def test_init_time_not_finite(self, param: str, value: float):
+        """Test that NaN and infinite times raise ValueError."""
+        with pytest.raises(ValueError, match=f"{param} must be .* finite"):
+            SimulationEnvironment(title="Test", **{param: value})  # type: ignore[arg-type]
 
     @pytest.mark.parametrize(
         "value", [0, -1, -100], ids=["zero", "minus-one", "large-negative"]

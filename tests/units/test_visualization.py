@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import numpy as np
 import pytest
 
 from pycfast.visualization import Visualization
@@ -105,6 +106,14 @@ class TestVisualization:
         """Test that 2-D slice fails without a position value."""
         with pytest.raises(ValueError, match="2-D slice requires a position"):
             Visualization(viz_type="2-D", plane="X")
+
+    def test_numpy_position_and_value(self):
+        """Test that NumPy scalars are accepted as position and value."""
+        number = np.float32(0.5)
+        slice_2d = Visualization(viz_type="2-D", plane="X", position=number)
+        isosurface = Visualization(viz_type="ISOSURFACE", value=number)
+        assert "POSITION = 0.5 " in slice_2d.to_input_string()
+        assert "VALUE = 0.5 " in isosurface.to_input_string()
 
     def test_init_2d_position_not_numeric(self):
         """Test that 2-D slice fails when position is not numeric."""
