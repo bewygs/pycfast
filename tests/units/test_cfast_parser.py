@@ -1233,6 +1233,20 @@ class TestParseCFASTFile:
         finally:
             os.unlink(temp_file)
 
+    def test_ceiling_leak_round_trip(self, tmp_path: Path):
+        """Test that the three LEAK_AREA_RATIO values of CFAST 8 are kept."""
+        source = tmp_path / "source.in"
+        source.write_text(
+            "&HEAD VERSION = 7700, TITLE = 'Test' /\n"
+            "&COMP ID = 'R1' DEPTH = 4 HEIGHT = 3 WIDTH = 4 ORIGIN = 0, 0, 0"
+            " LEAK_AREA_RATIO = 0, 0.001, 0.002 /\n"
+        )
+        saved = tmp_path / "saved.in"
+        parse_cfast_file(source, saved).save()
+
+        compartment = parse_cfast_file(saved).compartments[0]
+        assert compartment.leak_area_ratio == (0, 0.001, 0.002)
+
     def test_parse_cfast_file_not_found(self):
         """Test parsing non-existent file with convenience function."""
         with pytest.raises(FileNotFoundError):

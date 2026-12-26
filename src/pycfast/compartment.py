@@ -95,10 +95,12 @@ class Compartment(CFASTComponent):
         with a different empirical correlation that results in a somewhat higher temperature near
         the ceiling. This will impact, for example, detectors, sprinkler, and targets near the
         ceiling in corridors.
-    leak_area_ratio : tuple[float, float], optional
+    leak_area_ratio : tuple[float, float] or tuple[float, float, float], optional
         CFAST can automatically calculate leakage between one or more compartments and the outdoors.
-        Leakage is specified as a leakage area per unit wall area and/or per unit floor area.
-        Format: (Wall Leakage, Floor Leakage). Default units: m²/m².
+        Leakage is specified as a leakage area per unit wall, floor and ceiling area.
+        Format: (Wall Leakage, Floor Leakage) or (Wall Leakage, Floor Leakage, Ceiling
+        Leakage). The ceiling value requires CFAST 8, CFAST 7 does not support it.
+        Default units: m²/m².
     cross_sect_areas : list[float], optional
         Cross-sectional area at the corresponding height for variable cross-sectional area
         compartments. Used for defining compartment properties for spaces which are not
@@ -169,7 +171,7 @@ class Compartment(CFASTComponent):
         origin_z: float | None = 0,
         shaft: bool | None = None,
         hall: bool | None = None,
-        leak_area_ratio: tuple[float, float] | None = None,  # (wall_leak, floor_leak)
+        leak_area_ratio: tuple[float, float] | tuple[float, float, float] | None = None,
         cross_sect_areas: list[float] | None = None,
         cross_sect_heights: list[float] | None = None,
         grid: tuple[int, int, int] = (50, 50, 50),
@@ -221,7 +223,7 @@ class Compartment(CFASTComponent):
         ):
             raise TypeError(
                 f"Compartment '{self.id}': leak_area_ratio must be a sequence of "
-                f"two values, got {type(self.leak_area_ratio).__name__}."
+                f"two or three values, got {type(self.leak_area_ratio).__name__}."
             )
 
         for param, list_val in (
@@ -255,10 +257,10 @@ class Compartment(CFASTComponent):
                         "They must have the same length."
                     )
 
-        if self.leak_area_ratio is not None and len(self.leak_area_ratio) != 2:
+        if self.leak_area_ratio is not None and len(self.leak_area_ratio) not in (2, 3):
             raise ValueError(
-                f"Compartment '{self.id}': leak_area_ratio must contain exactly 2 values "
-                "(wall_leak, floor_leak)"
+                f"Compartment '{self.id}': leak_area_ratio must contain 2 or 3 values "
+                "(wall_leak, floor_leak[, ceiling_leak])"
             )
 
         if (self.cross_sect_areas is None) != (self.cross_sect_heights is None):
