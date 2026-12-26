@@ -93,12 +93,12 @@ class TestCompartment:
         "leak_area_ratio",
         [
             pytest.param([0.1], id="too-few"),
-            pytest.param([0.1, 0.2, 0.3], id="too-many"),
+            pytest.param([0.1, 0.2, 0.3, 0.4], id="too-many"),
         ],
     )
     def test_init_invalid_leak_area_ratio_length(self, leak_area_ratio: list[float]):
         """Test that initialization fails with wrong leak area ratio length."""
-        with pytest.raises(ValueError, match="must contain exactly 2 values"):
+        with pytest.raises(ValueError, match="must contain 2 or 3 values"):
             Compartment(id="ROOM1", leak_area_ratio=leak_area_ratio)
 
     @pytest.mark.parametrize(
@@ -580,14 +580,14 @@ class TestCompartmentSetattrValidation:
         "invalid_ratio",
         [
             pytest.param([0.01], id="too-few"),
-            pytest.param([0.01, 0.02, 0.03], id="too-many"),
+            pytest.param([0.01, 0.02, 0.03, 0.04], id="too-many"),
         ],
     )
     def test_setattr_invalid_leak_area_ratio_length(self, invalid_ratio):
         """Setting a leak_area_ratio with wrong length raises."""
         comp = Compartment(id="ROOM1")
         with pytest.raises(
-            ValueError, match="leak_area_ratio must contain exactly 2 values"
+            ValueError, match="leak_area_ratio must contain 2 or 3 values"
         ):
             comp.leak_area_ratio = invalid_ratio
 
