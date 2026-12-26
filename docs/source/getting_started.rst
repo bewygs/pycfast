@@ -152,7 +152,7 @@ of time steps and the 9 columns are:
      - kg/kg
      - Trace species yield
 
-The data table can be a list of lists, a :class:`~numpy.ndarray`, a :class:`~pandas.DataFrame`, or a dictionary with the column names as keys:
+The data table can be a list of lists or a :class:`~numpy.ndarray` with the columns in the order above, or a :class:`~pandas.DataFrame` or a dictionary with the column names above, in any order:
 
 .. code-block:: python
 

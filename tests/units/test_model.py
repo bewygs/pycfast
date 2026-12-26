@@ -974,15 +974,15 @@ class TestCFASTModel:
         # Test with data_table
         fire_data = pd.DataFrame(
             {
-                "time": [0, 60, 120],
-                "heat_release_rate": [0, 1000, 2000],
-                "height": [0.5, 0.5, 0.5],
-                "area": [0.1, 0.2, 0.3],
-                "co_yield": [0.01, 0.01, 0.01],
-                "soot_yield": [0.01, 0.01, 0.01],
-                "hcn_yield": [0, 0, 0],
-                "hcl_yield": [0, 0, 0],
-                "trace_yield": [0, 0, 0],
+                "TIME": [0, 60, 120],
+                "HRR": [0, 1000, 2000],
+                "HEIGHT": [0.5, 0.5, 0.5],
+                "AREA": [0.1, 0.2, 0.3],
+                "CO_YIELD": [0.01, 0.01, 0.01],
+                "SOOT_YIELD": [0.01, 0.01, 0.01],
+                "HCN_YIELD": [0, 0, 0],
+                "HCL_YIELD": [0, 0, 0],
+                "TRACE_YIELD": [0, 0, 0],
             }
         )
 
