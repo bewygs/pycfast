@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import numpy as np
 import pytest
 
 from pycfast.device import Device
@@ -207,6 +208,21 @@ class TestDevice:
             "FLOOR",
         }
         assert Device.VALID_SURFACE_ORIENTATIONS == expected
+
+    def test_numpy_location_and_normal(self):
+        """Test that NumPy locations and normals are written as plain numbers."""
+        vector = np.array([0.1, 0.0, 1.0], dtype=np.float32)
+        device = Device(
+            id="DEV1",
+            comp_id="ROOM1",
+            location=vector,  # type: ignore[arg-type]
+            type="PLATE",
+            material_id="STEEL",
+            normal=vector,  # type: ignore[arg-type]
+        )
+        result = device.to_input_string()
+        assert "LOCATION = 0.1, 0.0, 1.0 " in result
+        assert "NORMAL = 0.1, 0.0, 1.0 " in result
 
     def test_init_invalid_location_type(self):
         """Test that non-numeric location values raise TypeError."""

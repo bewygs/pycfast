@@ -13,7 +13,7 @@ import sys
 import warnings
 
 from ._base_component import CFASTComponent
-from .utils.namelist import NamelistRecord
+from .utils.namelist import NUMBER_TYPES, NamelistRecord
 
 _PACKAGE_DIR = os.path.dirname(os.path.abspath(__file__)) + os.sep
 
@@ -214,7 +214,7 @@ class SurfaceConnection(CFASTComponent):
                 raise ValueError(
                     "SurfaceConnection: WALL connection requires a fraction value."
                 )
-            if not isinstance(self.fraction, (int, float)):
+            if not isinstance(self.fraction, NUMBER_TYPES):
                 raise TypeError(
                     f"SurfaceConnection: fraction must be a float, got {type(self.fraction).__name__}."
                 )
