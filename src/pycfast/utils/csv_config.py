@@ -14,5 +14,5 @@ CSV_READ_CONFIGS: dict[str, dict[str, int | list | None]] = {
     "vents": {"header": 0, "skiprows": [1, 2, 3]},
     "walls": {"header": 0, "skiprows": [1, 2, 3]},
     "zone": {"header": 1, "skiprows": None},
-    "diagnostics": {"header": 1, "skiprows": [1, 2, 3]},
+    "diagnostics": {"header": 0, "skiprows": [1, 2, 3]},
 }

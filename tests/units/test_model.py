@@ -581,6 +581,44 @@ class TestCFASTModel:
         assert (tmp_path / "run.out").exists()
 
     @pytest.mark.usefixtures("cfast_on_path")
+    @pytest.mark.parametrize(
+        "suffix",
+        [
+            "compartments",
+            "devices",
+            "masses",
+            "vents",
+            "walls",
+            "zone",
+            "diagnostics",
+        ],
+    )
+    @patch("subprocess.run")
+    def test_run_reads_csv_header(self, mock_subprocess, suffix, tmp_path):
+        """Each output CSV keeps its column names and its first row of data."""
+        model = self.create_minimal_model()
+        model.file_name = str(tmp_path / "run.in")
+
+        if suffix == "zone":
+            header = "s,C\nTime,NAME_1\n"
+        else:
+            header = "Time,NAME_1\nTime,Description\nTime,Comp 1\ns,C\n"
+
+        def write_csv(*args, **kwargs):
+            (tmp_path / f"run_{suffix}.csv").write_text(
+                header + " 0.0E+00, 0.1E+00\n 0.1E+01, 0.3E+00\n"
+            )
+            return Mock(returncode=0, stdout="Normal exit from CFAST", stderr="")
+
+        mock_subprocess.side_effect = write_csv
+
+        with pytest.warns(RuntimeWarning, match="not found"):
+            df = model.run()[suffix]
+
+        expected = pd.DataFrame({"Time": [0.0, 1.0], "NAME_1": [0.1, 0.3]})
+        pd.testing.assert_frame_equal(df, expected)
+
+    @pytest.mark.usefixtures("cfast_on_path")
     @pytest.mark.parametrize(("smokeview", "zone_expected"), [(0, False), (15, True)])
     @patch("subprocess.run")
     def test_run_missing_zone_csv_warning(
