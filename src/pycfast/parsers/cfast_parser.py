@@ -55,6 +55,22 @@ VENT_TYPE_CEILING = "CEILING"
 VENT_TYPE_MECHANICAL = "MECHANICAL"
 
 
+class _NamelistParams(dict[str, Any]):
+    """Parameters of a namelist block that remember which keys were read."""
+
+    def __init__(self, params: dict[str, Any]) -> None:
+        super().__init__(params)
+        self.read_keys: set[str] = set()
+
+    def __getitem__(self, key: str) -> Any:
+        self.read_keys.add(key)
+        return super().__getitem__(key)
+
+    def get(self, key: str, default: Any = None) -> Any:
+        self.read_keys.add(key)
+        return super().get(key, default)
+
+
 class CFASTParser:
     """Parser for CFAST input files (.in format).
 
@@ -227,6 +243,7 @@ class CFASTParser:
         # can be removed once CFAST 7 input files are no longer expected (after the CFAST 8 release)
         removed_blocks = {name.lower() for name in REMOVED_IN_CFAST_8}
         warned_removed_blocks: set[str] = set()
+        warned_keys: set[tuple[str, str]] = set()
 
         # Vents come last but we may need the height of a compartment, and CFAST
         # accepts the namelists in any order
@@ -244,8 +261,9 @@ class CFASTParser:
                 continue  # TAIL block marks the end of the file
             elif block_name_lower in block_handlers:
                 # Convert keys to uppercase for existing parsing methods
-                uppercase_data = {k.upper(): v for k, v in block_data.items()}
-                block_handlers[block_name_lower](uppercase_data)
+                params = _NamelistParams({k.upper(): v for k, v in block_data.items()})
+                block_handlers[block_name_lower](params)
+                self._warn_unread_keys(block_name.upper(), params, warned_keys)
             elif block_name_lower in removed_blocks:
                 # Warn once per group name, even if the file repeats it
                 if block_name_lower not in warned_removed_blocks:
@@ -264,6 +282,25 @@ class CFASTParser:
                 )
         # Process fire hash map after all blocks are parsed
         self._finalize_fire_parsing()
+
+    @staticmethod
+    def _warn_unread_keys(
+        block_name: str, params: _NamelistParams, warned_keys: set[tuple[str, str]]
+    ) -> None:
+        """Warn once per file about each key of a block that no handler has read."""
+        for key in params:
+            # FYI is a free comment, and PyCFAST always writes VERSION = 7700
+            if key == "FYI" or (block_name, key) == (BLOCK_TYPE_HEAD, "VERSION"):
+                continue
+            if key in params.read_keys or (block_name, key) in warned_keys:
+                continue
+            warned_keys.add((block_name, key))
+            warnings.warn(
+                f"&{block_name}: key '{key}' is not supported by PyCFAST "
+                "and is ignored.",
+                UserWarning,
+                stacklevel=3,
+            )
 
     def _parse_diag_block(self, content: str) -> None:
         """Parse DIAG namelist block."""
