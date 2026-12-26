@@ -7,6 +7,7 @@ back to CFASTModel objects using the various PyCFAST object.
 
 from __future__ import annotations
 
+import math
 import warnings
 from pathlib import Path
 from typing import Any
@@ -227,8 +228,14 @@ class CFASTParser:
         removed_blocks = {name.lower() for name in REMOVED_IN_CFAST_8}
         warned_removed_blocks: set[str] = set()
 
+        # Vents come last but we may need the height of a compartment, and CFAST
+        # accepts the namelists in any order
+        blocks = sorted(
+            nml_data.items(), key=lambda block: block[0].upper() == BLOCK_TYPE_VENT
+        )
+
         # f90nml returns a dictionary with namelist names as keys (lowercase)
-        for block_name, block_data in nml_data.items():
+        for block_name, block_data in blocks:
             block_name_lower = block_name.lower()
 
             if block_name_lower == BLOCK_TYPE_DIAG.lower():
@@ -542,6 +549,14 @@ class CFASTParser:
             self.simulation_environment.exterior_temperature = params[
                 "EXTERIOR_TEMPERATURE"
             ]
+        if "INTERIOR_O2_MASS_FRACTION" in params:
+            self.simulation_environment.interior_o2_mass_fraction = params[
+                "INTERIOR_O2_MASS_FRACTION"
+            ]
+        if "EXTERIOR_O2_MASS_FRACTION" in params:
+            self.simulation_environment.exterior_o2_mass_fraction = params[
+                "EXTERIOR_O2_MASS_FRACTION"
+            ]
 
     def _parse_misc_block(self, params: dict[str, Any]) -> None:
         """Parse MISC namelist block."""
@@ -608,6 +623,7 @@ class CFASTParser:
             "shaft": {"source": "SHAFT", "type": bool},
             "hall": {"source": "HALL", "type": bool},
             "leak_area_ratio": {"source": "LEAK_AREA_RATIO", "type": list},
+            "flow_coefficient": {"source": "FLOW_COEFFICIENT", "type": float},
             "cross_sect_areas": {"source": "CROSS_SECT_AREAS", "type": list},
             "cross_sect_heights": {"source": "CROSS_SECT_HEIGHTS", "type": list},
             "grid": {
@@ -672,6 +688,36 @@ class CFASTParser:
         }
 
         vent_params = self._extract_params(params, param_map)
+
+        top = self._get_param(params, "TOP", param_type=float) or 0.0
+        # CFAST ignores HEIGHT when TOP is not 0
+        if top != 0:
+            bottom = vent_params["bottom"]
+            if top < 0 or bottom < 0:
+                # Negative values are relative to the ceiling of the vent's first
+                # compartment
+                comps_ids = vent_params["comps_ids"]
+                ceiling = next(
+                    (c.height for c in self.compartments if c.id in comps_ids[:1]),
+                    None,
+                )
+                if ceiling is None:
+                    raise ValueError(
+                        f"Wall vent '{vent_params['id']}': a negative TOP or BOTTOM "
+                        "needs the height of the first compartment, which is not "
+                        f"defined: {comps_ids}."
+                    )
+                if top < 0:
+                    top += ceiling
+                if bottom < 0:
+                    bottom += ceiling
+            height = top - bottom
+            # Rounding can put BOTTOM + HEIGHT just above the ceiling, which makes
+            # CFAST stop
+            if bottom + height > top:
+                height = math.nextafter(height, 0)
+            vent_params["height"] = height
+
         vent = WallVent(**vent_params)
         self.wall_vents.append(vent)
 

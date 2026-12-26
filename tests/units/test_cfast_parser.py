@@ -715,6 +715,78 @@ class TestCFASTParser:
         assert vent.face == "FRONT"
         assert vent.offset == 1.0
 
+    @pytest.mark.parametrize(
+        "bottom, extent, height",
+        [
+            (0.5, "TOP = 2", 1.5),
+            (0.5, "TOP = -0.5", 2.0),
+            (0.5, "TOP = 2 HEIGHT = 1", 1.5),
+            (0.5, "TOP = 0 HEIGHT = 1", 1.0),
+            (-2, "TOP = 2", 1.0),
+            (-2, "TOP = -0.5", 1.5),
+            (-2, "HEIGHT = 1", 1.0),
+        ],
+        ids=[
+            "positive",
+            "top-from-ceiling",
+            "with-height",
+            "zero-uses-height",
+            "bottom-from-ceiling",
+            "both-from-ceiling",
+            "bottom-from-ceiling-with-height",
+        ],
+    )
+    def test_wall_vent_top_round_trip(
+        self, tmp_path: Path, bottom: float, extent: str, height: float
+    ):
+        """Test that TOP is converted to HEIGHT, even with &VENT before &COMP."""
+        source = tmp_path / "source.in"
+        source.write_text(
+            "&HEAD VERSION = 7700, TITLE = 'Test' /\n"
+            f"&VENT TYPE = 'WALL' ID = 'V1' COMP_IDS = 'R1', 'R2' BOTTOM = {bottom}"
+            f" {extent} WIDTH = 1 FACE = 'FRONT' OFFSET = 1 /\n"
+            "&COMP ID = 'R2' DEPTH = 4 HEIGHT = 5 WIDTH = 4 ORIGIN = 0, 0, 0 /\n"
+            "&COMP ID = 'R1' DEPTH = 4 HEIGHT = 3 WIDTH = 4 ORIGIN = 0, 0, 0 /\n"
+        )
+        saved = tmp_path / "saved.in"
+        parse_cfast_file(source, saved).save()
+
+        vent = parse_cfast_file(saved).wall_vents[0]
+        assert (vent.bottom, vent.height) == (bottom, height)
+
+    def test_wall_vent_top_never_above_ceiling(self):
+        """Test that rounding keeps BOTTOM + HEIGHT at or below TOP."""
+        parser = CFASTParser()
+        params = {
+            "ID": "V1",
+            "COMP_IDS": ["R1", "OUTSIDE"],
+            "BOTTOM": 0.7,
+            "TOP": 2.9,  # 0.7 + (2.9 - 0.7) > 2.9
+            "WIDTH": 1,
+            "OFFSET": 0,
+        }
+
+        parser._parse_wall_vent(params)
+
+        height = parser.wall_vents[0].height
+        assert height == pytest.approx(2.2)
+        assert 0.7 + height <= 2.9
+
+    def test_wall_vent_negative_top_unknown_compartment(self):
+        """Test that a negative TOP needs the first compartment."""
+        parser = CFASTParser()
+        params = {
+            "ID": "V1",
+            "COMP_IDS": ["R1", "OUTSIDE"],
+            "BOTTOM": 0,
+            "TOP": -0.5,
+            "WIDTH": 1,
+            "OFFSET": 0,
+        }
+
+        with pytest.raises(ValueError, match="'V1': a negative TOP or BOTTOM needs"):
+            parser._parse_wall_vent(params)
+
     def test_parse_ceiling_floor_vent(self):
         """Test ceiling/floor vent parsing."""
         parser = CFASTParser()
@@ -1122,6 +1194,24 @@ class TestParseCFASTFile:
         assert model.material_properties[0].material == name
         assert model.compartments[0].id == name
         assert model.wall_vents[0].comps_ids == (name, "OUTSIDE")
+
+    def test_o2_and_flow_coefficient_round_trip(self, tmp_path: Path):
+        """Test that oxygen fractions and FLOW_COEFFICIENT survive parsing and saving."""
+        source = tmp_path / "source.in"
+        source.write_text(
+            "&HEAD VERSION = 7700, TITLE = 'Test' /\n"
+            "&INIT PRESSURE = 101325 INTERIOR_O2_MASS_FRACTION = 0.18,"
+            " EXTERIOR_O2_MASS_FRACTION = 0.21 /\n"
+            "&COMP ID = 'R1' DEPTH = 4 HEIGHT = 3 WIDTH = 4 ORIGIN = 0, 0, 0"
+            " FLOW_COEFFICIENT = 0.05 /\n"
+        )
+        saved = tmp_path / "saved.in"
+        parse_cfast_file(source, saved).save()
+
+        model = parse_cfast_file(saved)
+        assert model.simulation_environment.interior_o2_mass_fraction == 0.18
+        assert model.simulation_environment.exterior_o2_mass_fraction == 0.21
+        assert model.compartments[0].flow_coefficient == 0.05
 
     def test_parse_cfast_file_success(self):
         """Test successful parsing using convenience function."""

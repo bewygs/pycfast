@@ -118,9 +118,9 @@ class TestWallVent:
         with pytest.raises(ValueError, match="Compartment order is incorrect"):
             WallVent(id="DOOR1", comps_ids=["OUTSIDE", "ROOM1"])
 
-    @pytest.mark.parametrize("param", ["height", "width", "bottom"])
+    @pytest.mark.parametrize("param", ["height", "width"])
     def test_init_negative_dimension(self, make_wall_vent, param: str):
-        """Test that initialization fails with negative height, width, or bottom."""
+        """Test that initialization fails with negative height or width."""
         with pytest.raises(ValueError, match="must be non-negative"):
             make_wall_vent(**{param: -1.0})  # type: ignore[arg-type]
 

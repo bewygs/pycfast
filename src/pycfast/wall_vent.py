@@ -35,7 +35,7 @@ class WallVent(CFASTComponent):
         relative to the floor of the first compartment.
     bottom : float, optional
         Position of the bottom of the opening relative to the floor of the first compartment.
-        Default units: m, default value: 0 m.
+        A negative value is relative to its ceiling. Default units: m, default value: 0 m.
     height : float, optional
         Height of the opening relative to the bottom of the opening. Default units: m,
         default value: 0 m.
@@ -180,7 +180,6 @@ class WallVent(CFASTComponent):
         for dim, val in (
             ("height", self.height),
             ("width", self.width),
-            ("bottom", self.bottom),
         ):
             if val is not None and val < 0:
                 raise ValueError(

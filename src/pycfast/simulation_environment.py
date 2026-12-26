@@ -92,6 +92,14 @@ class SimulationEnvironment(CFASTComponent):
         convert the soot concentration into the optical density used for smoke
         obscuration and smoke detector activation. Format: (Flaming, Smoldering).
         Default units: m²/kg, default value: (8700, 4400) m²/kg.
+    interior_o2_mass_fraction : float, optional
+        Initial ambient oxygen mass fraction inside the structure, between 0 and 1.
+        Requires CFAST 7.7.6 or later, older versions stop with an error when it is
+        set. Default units: kg/kg, default value: 0.23 kg/kg.
+    exterior_o2_mass_fraction : float, optional
+        Initial ambient oxygen mass fraction outside the structure, between 0 and 1.
+        Requires CFAST 7.7.6 or later, older versions stop with an error when it is
+        set. Default units: kg/kg, default value: 0.23 kg/kg.
 
     Notes
     -----
@@ -131,6 +139,8 @@ class SimulationEnvironment(CFASTComponent):
         max_iteration: int | None = None,
         specific_extinction: tuple[float, float] | None = None,
         extra_custom: str | None = None,  # mainly use for DIAG section
+        interior_o2_mass_fraction: float | None = None,
+        exterior_o2_mass_fraction: float | None = None,
     ):
         self.title = title
         self.time_simulation = time_simulation
@@ -147,6 +157,8 @@ class SimulationEnvironment(CFASTComponent):
         self.max_iteration = max_iteration
         self.specific_extinction = specific_extinction
         self.extra_custom = extra_custom
+        self.interior_o2_mass_fraction = interior_o2_mass_fraction
+        self.exterior_o2_mass_fraction = exterior_o2_mass_fraction
 
         self._validate()
         self._initialized = True
@@ -186,6 +198,8 @@ class SimulationEnvironment(CFASTComponent):
             ("relative_humidity", self.relative_humidity),
             ("interior_temperature", self.interior_temperature),
             ("exterior_temperature", self.exterior_temperature),
+            ("interior_o2_mass_fraction", self.interior_o2_mass_fraction),
+            ("exterior_o2_mass_fraction", self.exterior_o2_mass_fraction),
             ("max_time_step", self.max_time_step),
             ("lower_oxygen_limit", self.lower_oxygen_limit),
         ):
@@ -252,6 +266,13 @@ class SimulationEnvironment(CFASTComponent):
                     UserWarning,
                     stacklevel=2,
                 )
+
+        for label, o2 in (
+            ("interior_o2_mass_fraction", self.interior_o2_mass_fraction),
+            ("exterior_o2_mass_fraction", self.exterior_o2_mass_fraction),
+        ):
+            if o2 is not None and not 0.0 <= o2 <= 1.0:
+                raise ValueError(f"{label} must be between 0 and 1, got {o2}.")
 
         if self.max_time_step is not None and self.max_time_step <= 0:
             raise ValueError(
@@ -336,6 +357,8 @@ class SimulationEnvironment(CFASTComponent):
             .add_field("RELATIVE_HUMIDITY", self.relative_humidity)
             .add_field("INTERIOR_TEMPERATURE", self.interior_temperature)
             .add_field("EXTERIOR_TEMPERATURE", self.exterior_temperature)
+            .add_field("INTERIOR_O2_MASS_FRACTION", self.interior_o2_mass_fraction)
+            .add_field("EXTERIOR_O2_MASS_FRACTION", self.exterior_o2_mass_fraction)
             .build()
         )
 
