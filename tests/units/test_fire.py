@@ -543,6 +543,28 @@ class TestFireDataTableFormats:
         )
         assert fire.data_table == data
 
+    def test_data_table_dataframe_columns_in_another_order(self, make_fire):
+        """Test that DataFrame columns are read by name, not by position."""
+        data = [
+            [0, 0, 0.5, 0.1, 0.01, 0.02, 0, 0, 0],
+            [60, 1000, 0.6, 1.0, 0.01, 0.02, 0, 0, 0],
+        ]
+        df = pd.DataFrame(data, columns=Fire.LABELS)
+        hrr_first = df[["HRR", "TIME", *Fire.LABELS[2:]]]
+        assert make_fire(data_table=hrr_first).data_table == data
+
+    def test_data_table_dataframe_numbered_columns_from_csv(self, make_fire):
+        """Test that columns "0" to "8" are read by position, like 0 to 8."""
+        data = [[0, 1000, 0.5, 1.0, 0.01, 0.02, 0, 0, 0]]
+        df = pd.DataFrame(data, columns=[str(i) for i in range(9)])
+        assert make_fire(data_table=df).data_table == data
+
+    def test_data_table_dataframe_unknown_names(self, make_fire):
+        """Test that 9 columns with an unknown name raise instead of being guessed."""
+        df = make_fire().to_dataframe().rename(columns={"TIME": "Time (s)"})
+        with pytest.raises(ValueError, match=r"Invalid data_table keys.*Time \(s\)"):
+            make_fire(data_table=df)
+
     def test_data_table_numpy_array_wrong_dimensions(self):
         """Test that 1D NumPy array raises error."""
         data_array = np.array([0, 1000, 0.5, 1.0, 0.01, 0.01, 0, 0, 0])  # 1D array

@@ -123,6 +123,8 @@ class FireDefinition(CFASTComponent):
         If a dict is used, keys must match column names from ``LABELS`` and values
         can be either a list of floats (one per timestep) or a scalar float (repeated for
         all timesteps). All list-valued columns must have the same length.
+        If a DataFrame is used, column names must match ``LABELS``, in any order. A
+        DataFrame without column names (columns 0 to 8) is read by position.
 
     Examples
     --------
@@ -398,10 +400,13 @@ class FireDefinition(CFASTComponent):
             return self._process_dict_data_table(data_table)
 
         if isinstance(data_table, pd.DataFrame):
-            if list(data_table.columns) == self.LABELS:
+            names = [str(name) for name in data_table.columns]
+            if names == [str(i) for i in range(len(self.LABELS))]:
                 array_data = data_table.values
-            elif data_table.shape[1] == len(self.LABELS):
-                array_data = data_table.values
+            elif len(names) == len(self.LABELS):
+                return self._process_dict_data_table(
+                    {str(name): column.tolist() for name, column in data_table.items()}
+                )
             else:
                 raise ValueError(
                     f"DataFrame must have {len(self.LABELS)} columns. "
@@ -649,6 +654,8 @@ class Fire(CFASTComponent):
         If a dict is used, keys must match column names from ``LABELS`` and values
         can be either a list of floats (one per timestep) or a scalar float (repeated for
         all timesteps). All list-valued columns must have the same length.
+        If a DataFrame is used, column names must match ``LABELS``, in any order. A
+        DataFrame without column names (columns 0 to 8) is read by position.
     definition : FireDefinition, optional
         An explicit fire definition to reference. Mutually exclusive with the chemistry
         arguments (``carbon`` … ``data_table``) and ``fire_id``. Use this to share a
@@ -722,8 +729,6 @@ class Fire(CFASTComponent):
     ...     radiative_fraction=0.35,
     ...     data_table=fire_data_df
     ... )
-
-    The LABELS for the data table are fixed and must be in the following order below:
 
     """
 
