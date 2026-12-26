@@ -685,6 +685,7 @@ class CFASTParser:
             "device_id": {"source": "DEVC_ID", "type": str},
             "pre_fraction": {"source": "PRE_FRACTION", "type": float},
             "post_fraction": {"source": "POST_FRACTION", "type": float},
+            "flow_coefficient": {"source": "FLOW_COEFFICIENT", "type": float},
         }
 
         vent_params = self._extract_params(params, param_map)

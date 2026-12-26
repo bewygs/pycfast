@@ -74,6 +74,9 @@ class WallVent(CFASTComponent):
         Opening fraction at the end of the simulation. The transition from the pre-activation
         fraction to the post-activation value is assumed to occur over one second beginning
         when the specified set point value is reached. Default value: 1 (fully open).
+    flow_coefficient : float, optional
+        Orifice coefficient of the vent, between 0 and 1. Default units: dimensionless,
+        default value: 0.7.
 
     Notes
     -----
@@ -120,6 +123,7 @@ class WallVent(CFASTComponent):
         device_id: str | None = None,  # trigger target ID for open/close criterion
         pre_fraction: float | None = 1,
         post_fraction: float | None = 1,
+        flow_coefficient: float | None = None,
     ):
         self.id = id
         self.comps_ids = comps_ids
@@ -135,6 +139,7 @@ class WallVent(CFASTComponent):
         self.device_id = device_id
         self.pre_fraction = pre_fraction
         self.post_fraction = post_fraction
+        self.flow_coefficient = flow_coefficient
 
         self._validate()
         self._initialized = True
@@ -189,6 +194,7 @@ class WallVent(CFASTComponent):
         for label, val in (
             ("pre_fraction", self.pre_fraction),
             ("post_fraction", self.post_fraction),
+            ("flow_coefficient", self.flow_coefficient),
         ):
             if val is not None and not 0.0 <= val <= 1.0:
                 raise ValueError(
@@ -305,5 +311,6 @@ class WallVent(CFASTComponent):
 
         rec.add_field("FACE", self.face)
         rec.add_field("OFFSET", self.offset)
+        rec.add_field("FLOW_COEFFICIENT", self.flow_coefficient)
 
         return rec.build()
