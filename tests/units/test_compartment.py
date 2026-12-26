@@ -249,6 +249,12 @@ class TestCompartment:
         result = comp.to_input_string()
         assert "LEAK_AREA_RATIO = 0.0001, 0.0002" in result
 
+    def test_to_input_string_flow_coefficient(self):
+        """Test that FLOW_COEFFICIENT is written only when set."""
+        comp = Compartment(id="ROOM1", flow_coefficient=0.05)
+        assert "FLOW_COEFFICIENT = 0.05" in comp.to_input_string()
+        assert "FLOW_COEFFICIENT" not in Compartment(id="ROOM1").to_input_string()
+
     def test_to_input_string_custom_grid(self):
         """Test input string generation with a custom grid."""
         comp = Compartment(

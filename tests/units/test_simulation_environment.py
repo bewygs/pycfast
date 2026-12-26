@@ -323,6 +323,21 @@ class TestSimulationEnvironment:
         with pytest.warns(UserWarning, match="relative_humidity.*is outside"):
             SimulationEnvironment(title="Test", relative_humidity=110)
 
+    @pytest.mark.parametrize(
+        "param", ["interior_o2_mass_fraction", "exterior_o2_mass_fraction"]
+    )
+    def test_o2_mass_fraction(self, param: str):
+        """Test that an O2 mass fraction is written only when set, within [0, 1]."""
+        sim_env = SimulationEnvironment(title="Test")
+        assert "O2_MASS_FRACTION" not in sim_env.to_input_string()
+
+        setattr(sim_env, param, 0.18)
+        assert f" {param.upper()} = 0.18 /" in sim_env.to_input_string()
+
+        for value in (-0.01, 23):
+            with pytest.raises(ValueError, match=f"{param} must be between 0 and 1"):
+                SimulationEnvironment(title="Test", **{param: value})
+
     @pytest.mark.parametrize("value", [-0.01, 0.24, 15.0])
     def test_init_lower_oxygen_limit_out_of_range(self, value: float):
         """Test that lower_oxygen_limit outside [0, 0.23] raises ValueError."""

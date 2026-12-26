@@ -113,6 +113,11 @@ class Compartment(CFASTComponent):
         evaluated at each grid location whenever a Smokeview output is written.
         The default is appropriate for most simulations. Default units: n/a,
         default value: (50, 50, 50).
+    flow_coefficient : float, optional
+        Flow coefficient derived from a blower door test. It is not a dimensionless
+        orifice coefficient. If the value is greater than zero, it overrides
+        ``leak_area_ratio``. Only used by CFAST 8, CFAST 7 ignores it.
+        Default units: (m³/s)/Pa^(1/2), default value: None.
 
     Notes
     -----
@@ -168,6 +173,7 @@ class Compartment(CFASTComponent):
         cross_sect_areas: list[float] | None = None,
         cross_sect_heights: list[float] | None = None,
         grid: tuple[int, int, int] = (50, 50, 50),
+        flow_coefficient: float | None = None,
     ):
         self.id = id
         self.width = width
@@ -188,6 +194,7 @@ class Compartment(CFASTComponent):
         self.cross_sect_areas = cross_sect_areas
         self.cross_sect_heights = cross_sect_heights
         self.grid = grid
+        self.flow_coefficient = flow_coefficient
 
         self._validate()
         self._initialized = True
@@ -429,5 +436,6 @@ class Compartment(CFASTComponent):
 
         rec.add_list_field("GRID", self.grid)
         rec.add_list_field("LEAK_AREA_RATIO", self.leak_area_ratio)
+        rec.add_field("FLOW_COEFFICIENT", self.flow_coefficient)
 
         return rec.build()
