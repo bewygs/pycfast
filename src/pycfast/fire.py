@@ -566,7 +566,8 @@ class Fire(CFASTComponent):
         from the definition).
     location : tuple[float, float]
         Position of the center of the base of the fire relative to the front left corner
-        of the compartment. Format: (x, y). Default units: m, default value: compartment center.
+        of the compartment. Negative values are relative to the rear right corner.
+        Format: (x, y). Default units: m, default value: compartment center.
     ignition_criterion : str, optional
         The time of ignition can be controlled by a user-specified time, or by a
         user-specified target's surface temperature or incident heat flux.

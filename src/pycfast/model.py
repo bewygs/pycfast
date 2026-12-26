@@ -1460,7 +1460,10 @@ class CFASTModel:
                 and len(fire.location) == 2
             ):
                 x, y = fire.location
-                if not (0 <= x <= fire_comp.width) or not (0 <= y <= fire_comp.depth):
+                # CFAST measures negative positions from the opposite wall
+                if not (-fire_comp.width <= x <= fire_comp.width) or not (
+                    -fire_comp.depth <= y <= fire_comp.depth
+                ):
                     warnings.warn(
                         f"Fire '{fire.id}': location={fire.location} is outside compartment "
                         f"'{fire_comp.id}' dimensions ({fire_comp.width} x {fire_comp.depth}).",
@@ -1479,10 +1482,11 @@ class CFASTModel:
                 and len(device.location) == 3
             ):
                 x, y, z = device.location
+                # CFAST measures negative positions from the opposite wall or the ceiling
                 if (
-                    not (0 <= x <= dev_comp.width)
-                    or not (0 <= y <= dev_comp.depth)
-                    or not (0 <= z <= dev_comp.height)
+                    not (-dev_comp.width <= x <= dev_comp.width)
+                    or not (-dev_comp.depth <= y <= dev_comp.depth)
+                    or not (-dev_comp.height <= z <= dev_comp.height)
                 ):
                     warnings.warn(
                         f"Device '{device.id}': location={device.location} is outside compartment "

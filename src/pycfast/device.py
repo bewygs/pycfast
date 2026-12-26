@@ -47,7 +47,8 @@ class Device(CFASTComponent):
     location : tuple[float, float, float]
         Position of the device as distances from the compartment walls and floor.
         Format: (x, y, z) where x is distance from left wall, y is distance from
-        front wall, z is height above floor. Default units: m.
+        front wall, z is height above floor. Negative values are distances from the
+        right wall, the rear wall and the ceiling. Default units: m.
     type : str
         Type of device. Options: "PLATE", "CYLINDER" (targets), "HEAT_DETECTOR",
         "SMOKE_DETECTOR", "SPRINKLER" (detectors).

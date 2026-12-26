@@ -5,6 +5,7 @@ import pickle
 import subprocess
 import sys
 import tempfile
+import warnings
 from unittest.mock import Mock, patch
 
 import numpy as np
@@ -2342,25 +2343,31 @@ class TestCFASTModelValidateDependencies:
         with pytest.raises(ValueError, match="device_id='UNKNOWN' does not match"):
             self._make(sim_env, [room1, room2], **{vent_type: [vent]})
 
-    def test_fire_location_outside_compartment_warning(self, sim_env, room1):
+    @pytest.mark.parametrize("location", [[10.0, 10.0], [-3.1, 1.0], [1.0, -4.1]])
+    def test_fire_location_outside_compartment_warning(self, sim_env, room1, location):
         """Test that a fire outside compartment bounds raises UserWarning."""
-        fire = Fire(
-            id="F1",
-            comp_id="ROOM1",
-            fire_id="PU",
-            location=[10.0, 10.0],  # ROOM1 is 3x4
-        )
+        fire = Fire(id="F1", comp_id="ROOM1", fire_id="PU", location=location)
         with pytest.warns(UserWarning, match="location=.* is outside compartment"):
             self._make(sim_env, [room1], fires=[fire])
 
-    def test_device_location_outside_compartment_warning(self, sim_env, room1):
+    @pytest.mark.parametrize(
+        "location",
+        [[10.0, 10.0, 10.0], [-3.1, 1.0, 1.0], [1.0, -4.1, 1.0], [1.0, 1.0, -2.5]],
+    )
+    def test_device_location_outside_compartment_warning(
+        self, sim_env, room1, location
+    ):
         """Test that a device outside compartment bounds raises UserWarning."""
-        device = Device.create_heat_detector(
-            "HD1",
-            "ROOM1",
-            [10.0, 10.0, 10.0],
-            70.0,
-            50.0,  # ROOM1 is 3x4x2.4
-        )
+        device = Device.create_heat_detector("HD1", "ROOM1", location, 70.0, 50.0)
         with pytest.warns(UserWarning, match="location=.* is outside compartment"):
             self._make(sim_env, [room1], devices=[device])
+
+    def test_negative_locations_do_not_warn(self, sim_env, room1):
+        """Test that positions measured from the opposite walls are accepted."""
+        fire = Fire(id="F1", comp_id="ROOM1", fire_id="PU", location=[-3.0, -0.5])
+        device = Device.create_heat_detector(
+            "HD1", "ROOM1", [-0.5, -4.0, -0.1], 70.0, 50.0
+        )
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            self._make(sim_env, [room1], fires=[fire], devices=[device])
