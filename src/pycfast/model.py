@@ -7,6 +7,7 @@ and executing CFAST fire simulations through a Python interface.
 
 from __future__ import annotations
 
+import contextlib
 import copy
 import logging
 import os
@@ -122,6 +123,30 @@ def _resolve_cfast_exe(cfast_exe: str | None = None) -> str:
         "CFAST can also be downloaded from: https://pages.nist.gov/cfast/"
     )
     raise FileNotFoundError(msg)
+
+
+def _get_stop_reason(output: str) -> str:
+    """Return a sentence with the reason CFAST gives for stopping, or ``""``."""
+    patterns = (
+        # The reason, the input line being read (optional), then the exit line
+        r"^(.+)\n(?:Error on line .*\n)?\*\*\*Error exit from",
+        r"^(Maximum iteration exit)",
+        # CFAST can also stop without an exit line, or crash (the message then
+        # depends on the compiler, gfortran or Intel)
+        r"^(\*\*\*Error.*|Fortran runtime error.*|forrtl: severe.*)",
+    )
+    for pattern in patterns:
+        match = re.search(pattern, output, re.MULTILINE)
+        if match:
+            return f" CFAST reported: {match[1].strip(' *')}"
+    return ""
+
+
+class _CFASTRunError(subprocess.CalledProcessError):
+    """CalledProcessError with the reason given by CFAST in its message."""
+
+    def __str__(self) -> str:
+        return super().__str__() + _get_stop_reason(f"{self.stdout}\n{self.stderr}")
 
 
 class CFASTModel:
@@ -373,7 +398,8 @@ class CFASTModel:
         Raises
         ------
         subprocess.CalledProcessError:
-            If CFAST execution fails
+            If CFAST execution fails. The message ends with the reason given by
+            CFAST, when there is one.
         FileNotFoundError:
             If CFAST executable is not found
         pd.errors.ParserError:
@@ -382,9 +408,10 @@ class CFASTModel:
         Warns
         -----
         RuntimeWarning
-            If CFAST execution exceeds the timeout, if an expected output
-            CSV file is missing, empty, or cannot be read, or if CFAST 7 would
-            read part of the file name as a command-line option.
+            If CFAST execution exceeds the timeout, if CFAST does not report a
+            normal exit (for example when it stops at ``max_iteration``), if an
+            expected output CSV file is missing, empty, or cannot be read, or if
+            CFAST 7 would read part of the file name as a command-line option.
 
         Warnings
         --------
@@ -468,12 +495,26 @@ class CFASTModel:
                     check=True,
                     capture_output=True,
                     text=True,
+                    # CFAST can cut a line in the middle of a non-ASCII character
+                    errors="replace",
                     cwd=str(cwd),
                     timeout=timeout,
                 )
                 if verbose:
                     logger.debug("CFAST stdout:\n%s", result.stdout)
                     logger.debug("CFAST stderr:\n%s", result.stderr)
+                # CFAST can also exit with code 0 when it stops early. With the
+                # -V option, its exit message is only written in the log.
+                output = f"{result.stdout}\n{result.stderr}\n"
+                with contextlib.suppress(OSError):
+                    output += self._get_log()
+                if "Normal exit from CFAST" not in output:
+                    warnings.warn(
+                        "CFAST did not report a normal exit, so results can be "
+                        f"truncated.{_get_stop_reason(output)}",
+                        RuntimeWarning,
+                        stacklevel=2,
+                    )
             except subprocess.CalledProcessError as e:
                 error_msg = f"CFAST execution failed with return code {e.returncode}"
                 # CFAST may exit before creating its log file
@@ -485,7 +526,7 @@ class CFASTModel:
                     error_msg += f"\n\nCFAST log output:\n{log_content}"
                 if e.stderr:
                     error_msg += f"\n\nCFAST stderr:\n{e.stderr}"
-                raise subprocess.CalledProcessError(
+                raise _CFASTRunError(
                     e.returncode, e.cmd, output=e.stdout, stderr=error_msg
                 ) from e
 
@@ -1139,7 +1180,8 @@ class CFASTModel:
             If log file cannot be read
         """
         log_file_path = Path(self.file_name).with_suffix(".log").resolve()
-        with open(log_file_path) as f:
+        # log can contain a cut character
+        with open(log_file_path, errors="replace") as f:
             return f.read()
 
     def _write_input(self) -> str:

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import pickle
 import subprocess
 import sys
 import tempfile
@@ -303,7 +304,7 @@ class TestCFASTModel:
 
         # Mock successful subprocess run
         mock_subprocess.return_value = Mock(
-            returncode=0, stdout="CFAST execution completed", stderr=""
+            returncode=0, stdout="Normal exit from CFAST", stderr=""
         )
 
         # Mock CSV file existence
@@ -389,6 +390,147 @@ class TestCFASTModel:
             assert "CFAST error occurred" in exc_info.value.stderr
 
     @pytest.mark.usefixtures("cfast_on_path")
+    @pytest.mark.parametrize(
+        ("stdout", "stderr", "reason"),
+        [
+            (
+                "***Error, Bad FIRE input. Fire location 1 is outside its compartment"
+                "                                                            \n"
+                "Error on line 7 of the input file: &FIRE ID = 'F1' COMP_ID = 'C1', "
+                "FIRE_ID = 'FI' LOCATION = 9, 9 /\n"
+                "***Error exit from CFAST, error 5 from routine read_fire\n"
+                "***Error, Bad FIRE input. Fire location 1 is outside its compartment"
+                "                                                            \n",
+                "ERROR STOP 1\n\nError termination. Backtrace:\n",
+                " CFAST reported: Error, Bad FIRE input. "
+                "Fire location 1 is outside its compartment",
+            ),
+            (
+                "",
+                "At line 1507 of file ../../../Source/CFAST/output.f90 (unit = 20)\n"
+                "Fortran runtime error: Cannot open file 'test_devices.csv': "
+                "Is a directory\n\nError termination. Backtrace:\n",
+                " CFAST reported: Fortran runtime error: "
+                "Cannot open file 'test_devices.csv': Is a directory",
+            ),
+            (
+                "",
+                "forrtl: severe (27): too many records in I/O statement, unit -5, "
+                "file Internal Formatted Write\n"
+                "Image              PC                Routine            Line        "
+                "Source             \n",
+                " CFAST reported: forrtl: severe (27): too many records in I/O "
+                "statement, unit -5, file Internal Formatted Write",
+            ),
+            (
+                "",
+                "\nProgram received signal SIGILL: Illegal instruction.\n\n"
+                "Backtrace for this error:\n",
+                "",
+            ),
+        ],
+        ids=["exit_routine", "gfortran_error", "intel_error", "no_reason"],
+    )
+    @patch("subprocess.run")
+    def test_run_cfast_error_message(
+        self, mock_subprocess, stdout, stderr, reason, tmp_path
+    ):
+        """The exception message ends with the reason given by CFAST."""
+        model = self.create_minimal_model()
+        model.file_name = str(tmp_path / "test.in")
+        error = subprocess.CalledProcessError(1, ["cfast"], stdout, stderr)
+        mock_subprocess.side_effect = error
+
+        with pytest.raises(subprocess.CalledProcessError) as exc_info:
+            model.run()
+
+        for raised in (exc_info.value, pickle.loads(pickle.dumps(exc_info.value))):
+            assert str(raised) == str(error) + reason
+            assert (raised.returncode, raised.cmd) == (1, ["cfast"])
+            assert raised.stdout == raised.output == stdout
+            assert stderr in raised.stderr
+
+    @pytest.mark.usefixtures("cfast_on_path")
+    def test_run_cfast_error_with_cut_character(self, tmp_path):
+        """A non-ASCII character cut by CFAST does not hide its error."""
+        model = self.create_minimal_model()
+        model.file_name = str(tmp_path / "test.in")
+        output = (
+            b"***Error in &COMP: Invalid specification for inputs. Check &COMP input, 0"
+            b"                                                       \n"
+            b"Error on line 3 of the input file: &COMP ID = 'R1' DEPHT = 4 HEIGHT = 2.4 "
+            b"WIDTH = 3 FYI = 'Kitchen next to the caf\xc3\n"
+            b"***Error exit from CFAST, error 1 from routine read_comp\n"
+        )
+        real_run = subprocess.run
+
+        # A real process is needed: the bug is in the decoding of its output
+        def fake_cfast(cmd, **kwargs):
+            (tmp_path / "test.log").write_bytes(output)
+            code = "import sys; sys.stdout.buffer.write(open('test.log', 'rb').read()); sys.exit(1)"
+            return real_run([sys.executable, "-c", code], **kwargs)
+
+        with (
+            patch("subprocess.run", side_effect=fake_cfast),
+            pytest.raises(
+                subprocess.CalledProcessError, match="Error in &COMP: Invalid"
+            ),
+        ):
+            model.run()
+
+    @pytest.mark.usefixtures("cfast_on_path")
+    @pytest.mark.parametrize(
+        ("stdout", "log", "expected"),
+        [
+            ("Normal exit from CFAST\n", "Normal exit from CFAST\n", None),
+            (
+                "Maximum iteration exit from CFAST\n",
+                "Maximum iteration exit from CFASTCFAST\n",
+                "CFAST reported: Maximum iteration exit",
+            ),
+            # With the -V option, the exit message is only in the log
+            ("", "Normal exit from CFAST\n", None),
+            (
+                "",
+                "Maximum iteration exit from CFASTCFAST\n",
+                "CFAST reported: Maximum iteration exit",
+            ),
+            # The solver can fail with exit code 0 and no exit message
+            (
+                "***Error, at t (=r1) and stepsize h (=r2) the initial yprime could not "
+                "be computed\nierror,r1,r2 =  685    0.0000D+00    0.0000D+00\n"
+                "Solution component with the greatest error is\n"
+                " upper layer temp in room  1\n***Error, dassl - idid = -12\n",
+                "***Error, at t (=r1) and stepsize h (=r2) the initial yprime could not "
+                "be computed\nierror,r1,r2 =  685    0.0000D+00    0.0000D+00\n"
+                "***Error, dassl - idid = -12\n",
+                "CFAST reported: Error, at t (=r1) and stepsize h (=r2) the initial "
+                "yprime could not be computed",
+            ),
+        ],
+        ids=["normal", "max_iteration", "normal_V", "max_iteration_V", "solver"],
+    )
+    @patch("subprocess.run")
+    def test_run_early_stop_warning(
+        self, mock_subprocess, stdout, log, expected, tmp_path
+    ):
+        """A run that CFAST stops early with exit code 0 is reported."""
+        model = self.create_minimal_model()
+        model.file_name = str(tmp_path / "test.in")
+        mock_subprocess.return_value = Mock(returncode=0, stdout=stdout, stderr="")
+
+        with (
+            patch.object(model, "_get_log", return_value=log),
+            pytest.warns(RuntimeWarning) as record,
+        ):
+            model.run()
+
+        messages = [str(w.message) for w in record if "normal exit" in str(w.message)]
+        assert len(messages) == (expected is not None)
+        if expected:
+            assert messages[0].endswith(expected)
+
+    @pytest.mark.usefixtures("cfast_on_path")
     @pytest.mark.filterwarnings("ignore::RuntimeWarning")
     @patch("subprocess.run")
     def test_run_passes_input_file_with_extension(self, mock_subprocess):
@@ -416,7 +558,7 @@ class TestCFASTModel:
         # Mock successful subprocess run with stdout and stderr
         mock_subprocess.return_value = Mock(
             returncode=0,
-            stdout="CFAST simulation started\nSimulation completed successfully",
+            stdout="CFAST simulation started\nNormal exit from CFAST",
             stderr="Warning: some minor issue detected",
         )
 
@@ -452,7 +594,7 @@ class TestCFASTModel:
         # Mock successful subprocess run with stdout and stderr
         mock_subprocess.return_value = Mock(
             returncode=0,
-            stdout="CFAST simulation started\nSimulation completed successfully",
+            stdout="CFAST simulation started\nNormal exit from CFAST",
             stderr="Warning: some minor issue detected",
         )
 
@@ -487,7 +629,7 @@ class TestCFASTModel:
 
         # Mock successful subprocess run with stdout and stderr
         mock_subprocess.return_value = Mock(
-            returncode=0, stdout="CFAST simulation started", stderr="Some warning"
+            returncode=0, stdout="Normal exit from CFAST", stderr="Some warning"
         )
 
         # Mock CSV file existence
@@ -573,7 +715,9 @@ class TestCFASTModel:
         """An input file named like a CFAST output is not deleted before the run."""
         model = self.create_minimal_model()
         model.file_name = str(tmp_path / "run.out")
-        mock_subprocess.return_value = Mock(returncode=0, stdout="", stderr="")
+        mock_subprocess.return_value = Mock(
+            returncode=0, stdout="Normal exit from CFAST", stderr=""
+        )
 
         with pytest.warns(RuntimeWarning, match="not found"):
             model.run()
@@ -628,7 +772,9 @@ class TestCFASTModel:
         model = self.create_minimal_model()
         model.simulation_environment.smokeview = smokeview
         model.file_name = str(tmp_path / "run.in")
-        mock_subprocess.return_value = Mock(returncode=0, stdout="", stderr="")
+        mock_subprocess.return_value = Mock(
+            returncode=0, stdout="Normal exit from CFAST", stderr=""
+        )
 
         with pytest.warns(RuntimeWarning, match="not found") as record:
             model.run()
