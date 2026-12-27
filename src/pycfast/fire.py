@@ -27,6 +27,9 @@ class _Unset:
 # Typed Any so the float-typed chemistry parameters can default to it.
 _UNSET: Any = _Unset()
 
+# mxpts in the CFAST source. The user's guide says 199, but CFAST reads 200 correctly.
+_MAX_POINTS = 200
+
 
 class FireDefinition(CFASTComponent):
     """
@@ -73,7 +76,7 @@ class FireDefinition(CFASTComponent):
         Time-dependent fire properties with columns for TIME, HRR, HEIGHT, AREA,
         CO_YIELD, SOOT_YIELD, HCN_YIELD, HCL_YIELD, TRACE_YIELD. Properties are linearly
         interpolated between specified points. Defaults to ``DEFAULT_DATA_TABLE``
-        (a single all-zero row) when not provided.
+        (a single all-zero row) when not provided. CFAST reads at most 200 points.
 
         .. list-table::
            :header-rows: 1
@@ -193,7 +196,8 @@ class FireDefinition(CFASTComponent):
         ------
         ValueError
             If ``heat_of_combustion`` is not positive, an atomic count is negative,
-            or the ``TIME`` column is not strictly increasing.
+            the data table has more points than CFAST can read, or the ``TIME``
+            column is not strictly increasing.
 
         Warns
         -----
@@ -231,6 +235,13 @@ class FireDefinition(CFASTComponent):
                 "is outside [0, 1]. This may cause inaccurate results.",
                 UserWarning,
                 stacklevel=2,
+            )
+
+        if len(self._data_table) > _MAX_POINTS:
+            raise ValueError(
+                f"FireDefinition '{self.fire_id}': data_table has "
+                f"{len(self._data_table)} points, but CFAST reads at most "
+                f"{_MAX_POINTS}. Resample the curve to {_MAX_POINTS} points or fewer."
             )
 
         if self._data_table:
@@ -424,8 +435,6 @@ class FireDefinition(CFASTComponent):
             array_data = data_table
 
         elif isinstance(data_table, list):
-            if not data_table or len(data_table) < 1:
-                raise ValueError("data_table must contain at least one row.")
             array_data = np.array(data_table)
 
         else:
@@ -433,6 +442,9 @@ class FireDefinition(CFASTComponent):
                 "data_table must be a list of lists, dict, NumPy array, "
                 "pandas DataFrame, or None."
             )
+
+        if len(array_data) == 0:
+            raise ValueError("data_table must contain at least one row.")
 
         if array_data.shape[1] != len(self.LABELS):
             raise ValueError(
@@ -605,7 +617,7 @@ class Fire(CFASTComponent):
         Time-dependent fire properties with columns for TIME, HRR, HEIGHT, AREA,
         CO_YIELD, SOOT_YIELD, HCN_YIELD, HCL_YIELD, TRACE_YIELD. Properties are linearly
         interpolated between specified points. Defaults to ``DEFAULT_DATA_TABLE``
-        (a single all-zero row) when not provided.
+        (a single all-zero row) when not provided. CFAST reads at most 200 points.
 
         .. list-table::
            :header-rows: 1
