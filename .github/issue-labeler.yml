@@ -1,0 +1,13 @@
+# Labels added to new issues from their title prefix (see CONTRIBUTING.md),
+# used by .github/workflows/label-issues.yml
+bug:
+  - '/^(BUG|FIX)!?:/i'
+
+enhancement:
+  - '/^FEAT!?:/i'
+
+documentation:
+  - '/^DOCS?!?:/i'
+
+maintenance:
+  - '/^(MAINT|TST|TEST|CI|BLD|DEV|STY|chore)!?:/i'
