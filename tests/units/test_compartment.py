@@ -166,10 +166,11 @@ class TestCompartment:
         assert "LEAK_AREA_RATIO = 0.5, 0.25 " in result
         assert "GRID = 10, 20, 30 " in result
 
-    def test_array_for_single_value(self):
-        """Test that an array is rejected where a single value is expected."""
+    @pytest.mark.parametrize("value", [[0.5], np.array([0.5, 0.7])])
+    def test_array_for_single_value(self, value):
+        """Test that a list or array is rejected where a single value is expected."""
         with pytest.raises(TypeError, match="flow_coefficient must be a single value"):
-            Compartment(id="ROOM1", flow_coefficient=np.array([0.5, 0.7]))  # type: ignore[arg-type]
+            Compartment(id="ROOM1", flow_coefficient=value)
 
     @pytest.mark.parametrize("param", ["width", "depth", "height"])
     def test_negative_dimension(self, param: str):
