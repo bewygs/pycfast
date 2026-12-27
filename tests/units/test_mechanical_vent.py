@@ -224,6 +224,11 @@ class TestMechanicalVent:
         with pytest.raises(ValueError, match=r"must be in \[0, 1\]"):
             make_mechanical_vent(fraction=[-0.5, 1.0])
 
+    def test_init_invalid_criterion(self, make_mechanical_vent):
+        """Test that an unknown criterion is rejected."""
+        with pytest.raises(ValueError, match="must be one of"):
+            make_mechanical_vent(open_close_criterion="INVALID")
+
     def test_init_negative_filter_time_warning(self, make_mechanical_vent):
         """Test that a warning is raised for negative filter_time."""
         with pytest.warns(UserWarning, match="filter_time.*is negative"):
@@ -550,6 +555,7 @@ class TestMechanicalVentSetattrValidation:
         with pytest.raises(ValueError, match="Zero flow pressure must be greater"):
             vent.cutoffs = [300, 100]
 
+    @pytest.mark.parametrize("criterion", ["TIME", None])
     @pytest.mark.parametrize(
         ("key", "value"),
         [
@@ -557,10 +563,12 @@ class TestMechanicalVentSetattrValidation:
             pytest.param("fraction", [1.0], id="fraction-shorter-than-time"),
         ],
     )
-    def test_setattr_mismatched_time_fraction(self, make_mechanical_vent, key, value):
+    def test_setattr_mismatched_time_fraction(
+        self, make_mechanical_vent, criterion, key, value
+    ):
         """Setting mismatched time/fraction list lengths raises."""
         vent = make_mechanical_vent(
-            open_close_criterion="TIME",
+            open_close_criterion=criterion,
             time=[0.0, 100.0],
             fraction=[1.0, 0.5],
         )

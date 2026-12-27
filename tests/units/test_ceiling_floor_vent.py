@@ -266,14 +266,15 @@ class TestCeilingFloorVent:
                 open_close_criterion="TIME",
             )
 
-    def test_time_criterion_mismatched_lengths(self):
+    @pytest.mark.parametrize("criterion", ["TIME", None])
+    def test_time_criterion_mismatched_lengths(self, criterion: str | None):
         """Test that TIME criterion rejects mismatched time/fraction lengths."""
         with pytest.raises(ValueError, match="equal length"):
             CeilingFloorVent(
                 id="VENT1",
                 comps_ids=["UPPER", "LOWER"],
                 area=1.0,
-                open_close_criterion="TIME",
+                open_close_criterion=criterion,
                 time=[0.0, 100.0],
                 fraction=[1.0],
             )

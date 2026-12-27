@@ -571,7 +571,7 @@ class Fire(CFASTComponent):
     ignition_criterion : str, optional
         The time of ignition can be controlled by a user-specified time, or by a
         user-specified target's surface temperature or incident heat flux.
-        Options: "TIME", "TEMPERATURE", "FLUX".
+        Options: "TIME", "TEMPERATURE", "FLUX". Default value: "TIME".
     set_point : float, optional
         The critical value at which ignition will occur. If it is less than or equal
         to zero, the default value of zero is taken. Can be a time (s), temperature (°C),
@@ -1011,10 +1011,14 @@ class Fire(CFASTComponent):
         fire_rec.add_field("FIRE_ID", self.fire_id)
         fire_rec.add_list_field("LOCATION", self.location)
 
-        if self.ignition_criterion is not None:
-            fire_rec.add_field("IGNITION_CRITERION", self.ignition_criterion)
+        criterion = self.ignition_criterion
+        # CFAST uses TIME when IGNITION_CRITERION is missing
+        if criterion is None and self.set_point is not None:
+            criterion = "TIME"
+        if criterion is not None:
+            fire_rec.add_field("IGNITION_CRITERION", criterion)
             fire_rec.add_numeric_field("SETPOINT", self.set_point)
-            if self.ignition_criterion in {"TEMPERATURE", "FLUX"}:
+            if criterion in {"TEMPERATURE", "FLUX"}:
                 fire_rec.add_field("DEVC_ID", self.device_id)
 
         return fire_rec.build()

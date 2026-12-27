@@ -76,7 +76,8 @@ class Device(CFASTComponent):
         material (default, unitless, default value: 0.5), or an absolute depth in
         meters from the front surface when ``depth_units='M'``.
     depth_units : str
-        Units for depth measurement. Default: "M" for meters.
+        Units for depth measurement. Options: "FRACTION", "M" for meters.
+        Default value: "FRACTION".
     setpoint : float, optional
         Temperature at or above which the detector link activates.
         Required for HEAT_DETECTOR and SPRINKLER. Default units: °C.
@@ -200,7 +201,7 @@ class Device(CFASTComponent):
         normal: tuple[float, float, float] | None = None,
         thickness: float | None = None,
         temperature_depth: float = 0.5,
-        depth_units: str = "M",
+        depth_units: str = "FRACTION",
         setpoint: float | None = None,
         rti: float | None = None,
         obscuration: float = 23.93,
@@ -262,7 +263,10 @@ class Device(CFASTComponent):
 
         if self.type in {"PLATE", "CYLINDER"}:
             device_info = f"Target '{self.id}' ({self.type})"
-            details = f"material: {self.material_id}, depth: {self.temperature_depth}m"
+            unit = " (fraction)" if self.depth_units == "FRACTION" else "m"
+            details = (
+                f"material: {self.material_id}, depth: {self.temperature_depth}{unit}"
+            )
             if self.thickness:
                 details += f", thickness: {self.thickness}m"
         else:  # Detectors
@@ -490,7 +494,7 @@ class Device(CFASTComponent):
         thickness: float | None = None,
         surface_orientation: str | None = None,
         normal: tuple[float, float, float] | None = None,
-        depth_units: str = "M",
+        depth_units: str = "FRACTION",
         adiabatic: bool = False,
         convection_coefficients: tuple[float, float] | None = None,
     ) -> Device:
@@ -516,9 +520,9 @@ class Device(CFASTComponent):
         thickness: float | None
             Target thickness in meters
         temperature_depth: float
-            Temperature measurement depth in meters
+            Temperature measurement depth, defaults to 0.5 (center of the target)
         depth_units: str
-            Depth units, defaults to "M"
+            "FRACTION" or "M", defaults to "FRACTION"
 
         Returns
         -------

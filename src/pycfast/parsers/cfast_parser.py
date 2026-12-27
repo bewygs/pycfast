@@ -458,6 +458,8 @@ class CFASTParser:
         value = params.get(key, default)
         if required and value is None:
             raise ValueError(f"Missing required parameter: {key}")
+        if param_type is list and isinstance(value, str | int | float):
+            value = [value]
         if param_type and value is not None:
             try:
                 value = param_type(value)
@@ -903,8 +905,16 @@ class CFASTParser:
                 "surface_orientation": {"source": "SURFACE_ORIENTATION", "type": str},
                 "normal": {"source": "NORMAL", "type": list},
                 "thickness": {"source": "THICKNESS", "type": float},
-                "temperature_depth": {"source": "TEMPERATURE_DEPTH", "type": float},
-                "depth_units": {"source": "DEPTH_UNITS", "default": "M", "type": str},
+                "temperature_depth": {
+                    "source": "TEMPERATURE_DEPTH",
+                    "default": 0.5,
+                    "type": float,
+                },
+                "depth_units": {
+                    "source": "DEPTH_UNITS",
+                    "default": "FRACTION",
+                    "type": str,
+                },
                 "adiabatic": {"source": "ADIABATIC_TARGET", "type": bool},
                 "convection_coefficients": {
                     "source": "CONVECTION_COEFFICIENTS",

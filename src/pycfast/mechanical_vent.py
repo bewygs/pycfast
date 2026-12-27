@@ -84,7 +84,7 @@ class MechanicalVent(CFASTComponent):
     open_close_criterion : str, optional
         The opening/closing can be controlled by a user-specified time, or by a
         user-specified target's surface temperature or incident heat flux.
-        Options: "TIME", "TEMPERATURE", "FLUX".
+        Options: "TIME", "TEMPERATURE", "FLUX". Default value: "TIME".
     time : list[float], optional
         Time during the simulation at which to begin or end a change in the open
         fraction. For time-based opening changes, this is a series of time points
@@ -200,6 +200,13 @@ class MechanicalVent(CFASTComponent):
         self._validate()
         self._initialized = True
 
+    @property
+    def _criterion(self) -> str | None:
+        """Use TIME, like CFAST, when time and fraction are given without a criterion."""
+        if self.open_close_criterion is None and self.time and self.fraction:
+            return "TIME"
+        return self.open_close_criterion
+
     def _validate(self) -> None:
         """Validate the current state of the mechanical vent attributes.
 
@@ -238,14 +245,14 @@ class MechanicalVent(CFASTComponent):
             )
         if len(self.offsets) != 2:
             raise ValueError("offsets must have exactly 2 elements for x, y location.")
-        if self.open_close_criterion is not None:
+        if self._criterion is not None:
             valid_criteria = {"TIME", "TEMPERATURE", "FLUX"}
-            if self.open_close_criterion not in valid_criteria:
+            if self._criterion not in valid_criteria:
                 raise ValueError(
                     f"MechanicalVent '{self.id}': open_close_criterion="
                     f"'{self.open_close_criterion}' must be one of {valid_criteria}."
                 )
-            if self.open_close_criterion == "TIME":
+            if self._criterion == "TIME":
                 if self.time is None or self.fraction is None:
                     raise ValueError(
                         f"MechanicalVent '{self.id}': time and fraction must be "
@@ -358,9 +365,9 @@ class MechanicalVent(CFASTComponent):
         rec.add_list_field("CUTOFFS", self.cutoffs)
         rec.add_list_field("OFFSETS", self.offsets)
 
-        if self.open_close_criterion is not None:
-            rec.add_field("CRITERION", self.open_close_criterion)
-            if self.open_close_criterion == "TIME":
+        if self._criterion is not None:
+            rec.add_field("CRITERION", self._criterion)
+            if self._criterion == "TIME":
                 rec.add_list_field("T", self.time)
                 rec.add_list_field("F", self.fraction)
             elif self.open_close_criterion in {"TEMPERATURE", "FLUX"}:

@@ -143,13 +143,14 @@ class TestWallVent:
         with pytest.raises(ValueError, match=r"must be in \[0, 1\]"):
             make_wall_vent(fraction=[-0.5, 1.0])
 
-    def test_init_mismatched_time_fraction_lists(self):
+    @pytest.mark.parametrize("criterion", ["TIME", None])
+    def test_init_mismatched_time_fraction_lists(self, criterion: str | None):
         """Test that initialization fails with mismatched time and fraction lists."""
         with pytest.raises(ValueError, match="equal length"):
             WallVent(
                 id="DOOR1",
                 comps_ids=["ROOM1", "ROOM2"],
-                open_close_criterion="TIME",
+                open_close_criterion=criterion,
                 time=[0.0, 100.0],
                 fraction=[1.0],
             )
@@ -529,3 +530,8 @@ class TestWallVentSetattrValidation:
 
         vent.fraction = [1.0, 0.5, 0.0]
         assert len(vent.time) == len(vent.fraction) == 3
+        assert vent.open_close_criterion is None
+        assert (
+            "CRITERION = 'TIME' T = 0.0, 100.0, 200.0 F = 1.0, 0.5, 0.0"
+            in vent.to_input_string()
+        )

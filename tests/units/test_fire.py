@@ -359,7 +359,7 @@ class TestFire:
             )
 
     def test_init_no_ignition_criterion_with_setpoint(self):
-        """Test initialization with setpoint but no ignition criterion."""
+        """Test that a set_point without ignition criterion is a time, as in CFAST."""
         fire = Fire(
             id="FIRE1",
             comp_id="ROOM1",
@@ -371,9 +371,7 @@ class TestFire:
         assert fire.set_point == 100.0
 
         result = fire.to_input_string()
-        assert "IGNITION_CRITERION" not in result
-        # SETPOINT is not included when there's no ignition criterion
-        assert "SETPOINT" not in result
+        assert "IGNITION_CRITERION = 'TIME' SETPOINT = 100.0" in result
 
     def test_init_with_device_id_only(self):
         """Test initialization with device_id but no ignition criterion."""
