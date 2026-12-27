@@ -61,9 +61,9 @@ class WallVent(CFASTComponent):
         Fraction between 0 and 1 of the vent width to indicate the vent is closed,
         partially-open, or fully-open at the associated time point. Default value: 1 (fully open).
     set_point : float, optional
-        The critical value at which the vent opening change will occur. If it is less than
-        or equal to zero, the default value of zero is taken. Can be temperature (°C) or
-        flux (kW/m²) depending on criterion.
+        The critical value at which the vent opening change will occur. Required when
+        ``open_close_criterion`` is "TEMPERATURE" or "FLUX". Can be temperature (°C)
+        or flux (kW/m²) depending on criterion.
     device_id : str, optional
         User-specified target ID used to calculate surface temperature or incident heat flux
         to trigger a vent opening change. Target placement is specified by the user as part

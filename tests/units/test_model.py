@@ -2332,6 +2332,7 @@ class TestCFASTModelValidateDependencies:
                     comps_ids=["ROOM1", "ROOM2"],
                     offsets=[0.0, 0.0],
                     open_close_criterion="TEMPERATURE",
+                    set_point=70.0,
                     device_id="UNKNOWN",
                 ),
                 id="mechanical-vent",

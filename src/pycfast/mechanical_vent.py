@@ -65,6 +65,8 @@ class MechanicalVent(CFASTComponent):
         Default value: ("VERTICAL", "VERTICAL").
     flow : float
         Constant flow rate of the fan. Default units: m³/s, default value: 0 m³/s.
+        Must be non-negative, as the fan flow always originates from the first
+        compartment and terminates in the second.
     cutoffs : tuple[float, float]
         Pressure control values: (Begin Drop Off Pressure, Zero Flow Pressure).
         Above Begin Drop Off Pressure, the flow begins a drop-off to zero. The
@@ -94,9 +96,9 @@ class MechanicalVent(CFASTComponent):
         partially-open, or fully-open at the associated time point.
         Default value: 1 (fully open).
     set_point : float, optional
-        The critical value at which the vent opening change will occur. If it is
-        less than or equal to zero, the default value of zero is taken. Can be
-        temperature (°C) or flux (kW/m²) depending on criterion.
+        The critical value at which the vent opening change will occur. Required when
+        ``open_close_criterion`` is "TEMPERATURE" or "FLUX". Can be temperature (°C)
+        or flux (kW/m²) depending on criterion.
     device_id : str, optional
         User-specified target used to calculate surface temperature or incident
         heat flux to trigger a vent opening change. Target placement is specified
@@ -134,7 +136,7 @@ class MechanicalVent(CFASTComponent):
     ...     comps_ids=["KITCHEN", "OUTSIDE"],
     ...     area=[0.05, 0.05],
     ...     heights=[2.5, 0],
-    ...     flow=-0.3,
+    ...     flow=0.3,
     ...     open_close_criterion="TIME",
     ...     time=[0, 300, 600],
     ...     fraction=[0, 1, 0],
@@ -232,16 +234,27 @@ class MechanicalVent(CFASTComponent):
             raise ValueError(
                 "orientations must have exactly 2 elements for each compartment."
             )
+        if any(o not in {"VERTICAL", "HORIZONTAL"} for o in self.orientations):
+            raise ValueError(
+                f"MechanicalVent '{self.id}': orientations must be 'VERTICAL' or "
+                f"'HORIZONTAL', got {self.orientations}."
+            )
+        if self.flow is not None and self.flow < 0:
+            raise ValueError(
+                f"MechanicalVent '{self.id}': flow={self.flow} must be non-negative. "
+                "Air flows from the first compartment of comps_ids to the second. To "
+                "extract air from a room, use a positive flow with "
+                "comps_ids=['ROOM', 'OUTSIDE']."
+            )
         if len(self.cutoffs) != 2:
             raise ValueError(
                 "cutoffs must have exactly 2 elements for each compartment."
             )
         if self.cutoffs[0] < 0 or self.cutoffs[1] < 0:
             raise ValueError("cutoffs must be non-negative.")
-        if self.cutoffs[1] < self.cutoffs[0]:
+        if self.cutoffs[1] <= self.cutoffs[0]:
             raise ValueError(
-                "Zero flow pressure must be greater than or equal to "
-                "begin drop off pressure."
+                "Zero flow pressure must be greater than begin drop off pressure."
             )
         if len(self.offsets) != 2:
             raise ValueError("offsets must have exactly 2 elements for x, y location.")
@@ -263,7 +276,22 @@ class MechanicalVent(CFASTComponent):
                         f"MechanicalVent '{self.id}': time and fraction lists must "
                         "have the same length."
                     )
+                if any(t < 0 for t in self.time):
+                    raise ValueError(
+                        f"MechanicalVent '{self.id}': time values must be "
+                        f"non-negative, got {self.time}."
+                    )
+                if list(self.time) != sorted(self.time):
+                    raise ValueError(
+                        f"MechanicalVent '{self.id}': time values must be "
+                        f"monotonically increasing, got {self.time}."
+                    )
             elif self.open_close_criterion in {"TEMPERATURE", "FLUX"}:
+                if self.set_point is None:
+                    raise ValueError(
+                        f"MechanicalVent '{self.id}': set_point must be provided "
+                        f"when open_close_criterion='{self.open_close_criterion}'."
+                    )
                 if self.device_id is None:
                     raise ValueError(
                         f"MechanicalVent '{self.id}': device_id must be provided "
