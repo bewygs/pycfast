@@ -193,13 +193,20 @@ class TestMechanicalVent:
                 cutoffs=cutoffs,
             )
 
-    def test_init_invalid_cutoffs_order(self):
-        """Test that initialization fails when second cutoff is less than first."""
+    @pytest.mark.parametrize(
+        "cutoffs",
+        [
+            pytest.param([150.0, 100.0], id="wrong-order"),
+            pytest.param([200.0, 200.0], id="equal"),
+        ],
+    )
+    def test_init_invalid_cutoffs_order(self, cutoffs: list[float]):
+        """Test that initialization fails unless the second cutoff is greater."""
         with pytest.raises(ValueError, match="Zero flow pressure must be greater"):
             MechanicalVent(
                 id="FAN1",
                 comps_ids=["OUTSIDE", "ROOM1"],
-                cutoffs=[150.0, 100.0],  # Second cutoff less than first
+                cutoffs=cutoffs,
             )
 
     @pytest.mark.parametrize(
@@ -228,6 +235,31 @@ class TestMechanicalVent:
         """Test that an unknown criterion is rejected."""
         with pytest.raises(ValueError, match="must be one of"):
             make_mechanical_vent(open_close_criterion="INVALID")
+
+    def test_init_missing_set_point(self, make_mechanical_vent):
+        """Test that a condition-based criterion without set_point is rejected."""
+        with pytest.raises(ValueError, match="set_point must be provided"):
+            make_mechanical_vent(open_close_criterion="TEMPERATURE", device_id="T1")
+
+    def test_init_invalid_orientations(self, make_mechanical_vent):
+        """Test that lowercase is rejected: CFAST runs "vertical" as HORIZONTAL."""
+        with pytest.raises(ValueError, match="must be 'VERTICAL' or 'HORIZONTAL'"):
+            make_mechanical_vent(orientations=["VERTICAL", "vertical"])
+
+    def test_init_negative_flow(self, make_mechanical_vent):
+        """Test that a negative flow is rejected."""
+        with pytest.raises(ValueError, match=r"flow=-0\.3 must be non-negative"):
+            make_mechanical_vent(flow=-0.3)
+
+    def test_init_negative_time(self, make_mechanical_vent):
+        """Test that negative time values are rejected."""
+        with pytest.raises(ValueError, match="time values must be non-negative"):
+            make_mechanical_vent(time=[-10, 60], fraction=[0, 1])
+
+    def test_init_unsorted_time(self, make_mechanical_vent):
+        """Test that unsorted time values are rejected."""
+        with pytest.raises(ValueError, match="monotonically increasing"):
+            make_mechanical_vent(time=[60, 30, 0], fraction=[1, 0, 0])
 
     def test_init_negative_filter_time_warning(self, make_mechanical_vent):
         """Test that a warning is raised for negative filter_time."""
@@ -293,25 +325,6 @@ class TestMechanicalVent:
         assert "T = 0.0, 100.0, 200.0" in result
         assert "F = 1.0, 0.5, 0.0" in result
 
-    def test_to_input_string_exhaust_fan(self):
-        """Test input string generation for exhaust fan (negative flow)."""
-        vent = MechanicalVent(
-            id="EXHAUST1",
-            comps_ids=["ROOM1", "OUTSIDE"],
-            area=[0.05, 0.05],
-            heights=[2.5, 3.0],
-            orientations=["VERTICAL", "VERTICAL"],
-            flow=-0.3,  # Negative for exhaust
-            cutoffs=[200, 300],
-            offsets=[1.0, 0.0],
-            filter_time=0,
-            filter_efficiency=0,
-        )
-        result = vent.to_input_string()
-
-        assert "FLOW = -0.3" in result
-        assert "COMP_IDS = 'ROOM1', 'OUTSIDE'" in result
-
     def test_to_input_string_with_filtration(self):
         """Test input string generation with filtration parameters."""
         vent = MechanicalVent(
@@ -334,15 +347,16 @@ class TestMechanicalVent:
     def test_to_input_string_criterion_without_optional_params(
         self, make_mechanical_vent
     ):
-        """Test that SETPOINT is omitted when set_point is None."""
+        """Test that PRE_FRACTION and POST_FRACTION default to 1."""
         vent = make_mechanical_vent(
             open_close_criterion="FLUX",
+            set_point=2.5,
             device_id="FLUX_SENSOR",
         )
         result = vent.to_input_string()
 
         assert "CRITERION = 'FLUX'" in result
-        assert "SETPOINT" not in result
+        assert "SETPOINT = 2.5" in result
         assert "DEVC_ID = 'FLUX_SENSOR'" in result
         assert "PRE_FRACTION = 1" in result
         assert "POST_FRACTION = 1" in result
@@ -430,7 +444,7 @@ class TestMechanicalVent:
             area=[0.15, 0.15],
             heights=[2.8, 3.0],
             orientations=["VERTICAL", "VERTICAL"],
-            flow=-0.8,  # Negative for exhaust
+            flow=0.8,
             cutoffs=[150, 200],
             offsets=[1.5, 0.0],
         )
@@ -438,7 +452,7 @@ class TestMechanicalVent:
         str_repr = str(vent)
         assert "Mechanical Vent 'EXHAUST_01'" in str_repr
         assert "KITCHEN -> OUTSIDE" in str_repr
-        assert "flow: -0.8 m³/s" in str_repr
+        assert "flow: 0.8 m³/s" in str_repr
 
     def test_str_with_supply_flow(self) -> None:
         """Test __str__ method with positive supply flow."""
@@ -447,7 +461,7 @@ class TestMechanicalVent:
             comps_ids=["OUTSIDE", "BEDROOM"],
             area=[0.1, 0.1],
             heights=[3.0, 2.5],
-            flow=0.6,  # Positive for supply
+            flow=0.6,
             offsets=[0.0, 2.0],
         )
 
