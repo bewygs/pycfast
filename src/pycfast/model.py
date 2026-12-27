@@ -184,7 +184,8 @@ class CFASTModel:
     visualizations: List[Visualization]
         List of Smokeview visualization definitions
     file_name: str
-        Name of the CFAST input file to generate
+        Name of the CFAST input file to generate. ``.in`` is added if the name does
+        not end with it (``case.txt`` becomes ``case.txt.in``).
     cfast_exe: str
         Path to the CFAST executable
     extra_arguments: List[str]
@@ -246,6 +247,20 @@ class CFASTModel:
         self._written_content: str | None = None
 
         self._validate_dependencies()
+
+    @property
+    def file_name(self) -> str:
+        """Name of the CFAST input file."""
+        return self._file_name
+
+    @file_name.setter
+    def file_name(self, file_name: str) -> None:
+        # CFAST 7 reads "case.in" even when we ask for "case".
+        # Adding ".in" also gives "room_v1.5" and "room_v1.7" their own CSV files.
+        path = Path(file_name)
+        if path.suffix.lower() != ".in":
+            path = path.with_name(f"{path.name}.in")
+        self._file_name = str(path)
 
     def __repr__(self) -> str:
         """Return a detailed string representation of the CFASTModel."""
@@ -480,9 +495,7 @@ class CFASTModel:
                 *(".log", ".out", ".smv", ".plt", ".sinfo", ".status"),
             )
             for stale_suffix in stale_suffixes:
-                stale_file = base_name + stale_suffix
-                if os.path.abspath(stale_file) != input_file_path:
-                    Path(stale_file).unlink(missing_ok=True)
+                Path(base_name + stale_suffix).unlink(missing_ok=True)
 
             try:
                 result = subprocess.run(
@@ -1273,6 +1286,8 @@ class CFASTModel:
 
         - Duplicate ``id`` within any component list (compartments, fires, devices,
           wall/ceiling-floor/mechanical vents, material properties).
+        - ``id`` longer than 50 characters, or 37 for a compartment with leaks
+          (materials are not checked).
         - More than 100 compartments (hard CFAST limit).
         - ``comp_id`` of a fire, device, vent, surface connection, or visualization
           referencing an undefined compartment (``"OUTSIDE"`` is accepted as second
@@ -1314,6 +1329,25 @@ class CFASTModel:
                 if item.id in seen:
                     raise ValueError(f"Duplicate id '{item.id}' found in {label}.")
                 seen.add(item.id)
+
+        # CFAST cuts the names in the CSV headers at 50 bytes, then skips their values,
+        # which shifts the next columns.
+        for label, items in check_lists:
+            if label == "material_properties":  # no column in the results
+                continue
+            for item in items:
+                leaks = any(getattr(item, "leak_area_ratio", None) or ())
+                # The longest leak name is "Ceiling Leak <id>", which leaves 37 bytes
+                # for the id
+                max_length = 37 if leaks else 50
+                if len(str(item.id).encode()) > max_length:
+                    raise ValueError(
+                        f"Id '{item.id}' found in {label} is too long: the maximum is "
+                        f"{max_length} characters"
+                        f"{' with leak_area_ratio' if leaks else ''} "
+                        "(an accented letter counts for 2). CFAST would shift the "
+                        "columns of the results."
+                    )
 
         comp_ids = {c.id for c in self.compartments}
         material_ids = {m.id for m in self.material_properties}
