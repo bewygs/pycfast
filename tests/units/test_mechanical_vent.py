@@ -261,6 +261,13 @@ class TestMechanicalVent:
         with pytest.raises(ValueError, match="monotonically increasing"):
             make_mechanical_vent(time=[60, 30, 0], fraction=[1, 0, 0])
 
+    @pytest.mark.parametrize("param", ["time", "fraction"])
+    def test_init_time_fraction_wrong_type(self, make_mechanical_vent, param):
+        """Test that time and fraction must be lists."""
+        kwargs = {"time": [0, 60], "fraction": [0, 1], param: (0, 1)}
+        with pytest.raises(TypeError, match=f"{param} must be a list, got tuple"):
+            make_mechanical_vent(**kwargs)
+
     def test_init_negative_filter_time_warning(self, make_mechanical_vent):
         """Test that a warning is raised for negative filter_time."""
         with pytest.warns(UserWarning, match="filter_time.*is negative"):

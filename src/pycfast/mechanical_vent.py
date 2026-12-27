@@ -214,6 +214,8 @@ class MechanicalVent(CFASTComponent):
 
         Raises
         ------
+        TypeError
+            If time/fraction are not lists.
         ValueError
             If any attribute violates the constraints.
 
@@ -222,6 +224,15 @@ class MechanicalVent(CFASTComponent):
         UserWarning
             If filter_time is negative.
         """
+        for param, opt_list_val in (
+            ("time", self.time),
+            ("fraction", self.fraction),
+        ):
+            if opt_list_val is not None and not isinstance(opt_list_val, list):
+                raise TypeError(
+                    f"MechanicalVent '{self.id}': {param} must be a list, got {type(opt_list_val).__name__}."
+                )
+
         if len(self.comps_ids) != 2:
             raise ValueError("comps_ids must contain exactly 2 compartment IDs.")
         if len(self.area) != 2:
@@ -281,7 +292,7 @@ class MechanicalVent(CFASTComponent):
                         f"MechanicalVent '{self.id}': time values must be "
                         f"non-negative, got {self.time}."
                     )
-                if list(self.time) != sorted(self.time):
+                if self.time != sorted(self.time):
                     raise ValueError(
                         f"MechanicalVent '{self.id}': time values must be "
                         f"monotonically increasing, got {self.time}."
