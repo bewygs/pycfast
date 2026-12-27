@@ -257,8 +257,10 @@ class CFASTModel:
     def file_name(self, file_name: str) -> None:
         # CFAST 7 reads "case.in" even when we ask for "case".
         # Adding ".in" also gives "room_v1.5" and "room_v1.7" their own CSV files.
-        has_extension = str(file_name).lower().endswith(".in")
-        self._file_name = file_name if has_extension else f"{file_name}.in"
+        path = Path(file_name)
+        if path.suffix.lower() != ".in":
+            path = path.with_name(f"{path.name}.in")
+        self._file_name = str(path)
 
     def __repr__(self) -> str:
         """Return a detailed string representation of the CFASTModel."""

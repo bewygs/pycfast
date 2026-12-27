@@ -738,6 +738,12 @@ class TestCFASTModel:
         model.file_name = file_name
         assert model.file_name == expected
 
+    def test_empty_file_name(self):
+        """Test that an empty name fails instead of writing a hidden ".in" file."""
+        model = self.create_minimal_model()
+        with pytest.raises(ValueError, match="empty name"):
+            model.file_name = ""
+
     @pytest.mark.usefixtures("cfast_on_path")
     @pytest.mark.parametrize(
         "suffix",
