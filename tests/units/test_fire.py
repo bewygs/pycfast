@@ -608,6 +608,11 @@ class TestFireDataTableFormats:
                 data_table=data_array,
             )
 
+    def test_data_table_flat_list(self):
+        """Test that a list without rows raises a clear error."""
+        with pytest.raises(ValueError, match="data_table must be a list of rows"):
+            FireDefinition(fire_id="WOOD", data_table=[1, 2, 3])  # type: ignore[list-item]
+
     def test_data_table_numpy_array_wrong_columns(self):
         """Test that NumPy array with wrong number of columns raises error."""
         data_array = np.array(
@@ -795,6 +800,11 @@ class TestFireDictDataTable:
         )
         assert len(fire.data_table) == 2
         assert fire.data_table[1] == [60, 500, 1.0, 0.2, 0.02, 0.02, 0, 0, 0]
+
+    def test_dict_data_table_numpy_arrays(self, make_fire):
+        """Test dict data_table with NumPy arrays as columns."""
+        columns = {label: np.array([0.0, 60.0]) for label in Fire.LABELS}
+        assert make_fire(data_table=columns).data_table == [[0.0] * 9, [60.0] * 9]
 
     def test_dict_data_table_all_scalars_raises(self, make_fire):
         """Test that dict with only scalar values raises an error."""

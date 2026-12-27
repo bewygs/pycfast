@@ -18,6 +18,16 @@ class CFASTComponent(ABC):
 
     def __setattr__(self, key: str, value: Any) -> None:
         """Set an attribute, validating the component if already initialized."""
+        # Without list or tuple in its constructor type, an attribute is a single value
+        hint = str(type(self).__init__.__annotations__.get(key, "list"))
+        if "list" not in hint and "tuple" not in hint and np.ndim(value) > 0:
+            raise TypeError(
+                f"{type(self).__name__}: {key} must be a single value, "
+                f"got {type(value).__name__}."
+            )
+        # NumPy booleans fail the bool checks, and unsigned integers cannot be negative
+        if isinstance(value, np.bool_ | np.integer):
+            value = value.item()
         # data_table checks its own arrays
         if (
             isinstance(value, np.ndarray)

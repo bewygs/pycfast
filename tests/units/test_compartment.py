@@ -80,7 +80,12 @@ class TestCompartment:
     def test_init_shaft_or_hall_not_bool(self, param: str):
         """Test that a shaft or hall that is not a bool raises TypeError."""
         with pytest.raises(TypeError, match=f"{param} must be a bool"):
-            Compartment(id="ROOM1", **{param: np.True_})  # type: ignore[arg-type]
+            Compartment(id="ROOM1", **{param: 1})  # type: ignore[arg-type]
+
+    def test_numpy_bool(self):
+        """Test that NumPy booleans are accepted for shaft and hall."""
+        comp = Compartment(id="ROOM1", shaft=np.True_, hall=np.False_)  # type: ignore[arg-type]
+        assert "SHAFT = .TRUE. " in comp.to_input_string()
 
     def test_init_shaft_and_hall_both_true(self):
         """Test that initialization fails when both shaft and hall are True."""
@@ -160,6 +165,11 @@ class TestCompartment:
         assert "CROSS_SECT_HEIGHTS = 0.0, 2.0 " in result
         assert "LEAK_AREA_RATIO = 0.5, 0.25 " in result
         assert "GRID = 10, 20, 30 " in result
+
+    def test_array_for_single_value(self):
+        """Test that an array is rejected where a single value is expected."""
+        with pytest.raises(TypeError, match="flow_coefficient must be a single value"):
+            Compartment(id="ROOM1", flow_coefficient=np.array([0.5, 0.7]))  # type: ignore[arg-type]
 
     @pytest.mark.parametrize("param", ["width", "depth", "height"])
     def test_negative_dimension(self, param: str):

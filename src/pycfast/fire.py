@@ -124,7 +124,7 @@ class FireDefinition(CFASTComponent):
              - Trace species yield
 
         If a dict is used, keys must match column names from ``LABELS`` and values
-        can be either a list of floats (one per timestep) or a scalar float (repeated for
+        can be a list or array of floats (one per timestep) or a scalar float (repeated for
         all timesteps). All list-valued columns must have the same length.
         If a DataFrame is used, column names must match ``LABELS``, in any order. A
         DataFrame without column names (columns 0 to 8) is read by position.
@@ -446,6 +446,9 @@ class FireDefinition(CFASTComponent):
         if len(array_data) == 0:
             raise ValueError("data_table must contain at least one row.")
 
+        if array_data.ndim != 2:
+            raise ValueError("data_table must be a list of rows, one per time step.")
+
         if array_data.shape[1] != len(self.LABELS):
             raise ValueError(
                 f"data_table must have exactly {len(self.LABELS)} columns. "
@@ -462,9 +465,7 @@ class FireDefinition(CFASTComponent):
         result: list[list[float]] = array_data.tolist()
         return result
 
-    def _process_dict_data_table(
-        self, data_table: dict[str, list[float] | float]
-    ) -> list[list[float]]:
+    def _process_dict_data_table(self, data_table: dict[str, Any]) -> list[list[float]]:
         """
         Convert a dict-format data_table to the standard list-of-lists format.
 
@@ -479,6 +480,11 @@ class FireDefinition(CFASTComponent):
         list[list[float]]
             Data table as a list of lists.
         """
+        data_table = {
+            key: list(value) if np.ndim(value) == 1 else value
+            for key, value in data_table.items()
+        }
+
         invalid_keys = set(data_table.keys()) - set(self.LABELS)
         if invalid_keys:
             raise ValueError(
@@ -665,7 +671,7 @@ class Fire(CFASTComponent):
              - Trace species yield
 
         If a dict is used, keys must match column names from ``LABELS`` and values
-        can be either a list of floats (one per timestep) or a scalar float (repeated for
+        can be a list or array of floats (one per timestep) or a scalar float (repeated for
         all timesteps). All list-valued columns must have the same length.
         If a DataFrame is used, column names must match ``LABELS``, in any order. A
         DataFrame without column names (columns 0 to 8) is read by position.
