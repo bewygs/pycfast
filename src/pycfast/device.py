@@ -262,7 +262,7 @@ class Device(CFASTComponent):
 
         if self.type in {"PLATE", "CYLINDER"}:
             device_info = f"Target '{self.id}' ({self.type})"
-            unit = "m" if self.depth_units == "M" else " (fraction)"
+            unit = " (fraction)" if self.depth_units == "FRACTION" else "m"
             details = (
                 f"material: {self.material_id}, depth: {self.temperature_depth}{unit}"
             )
