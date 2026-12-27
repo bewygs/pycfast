@@ -31,6 +31,7 @@ from .mechanical_vent import MechanicalVent
 from .simulation_environment import SimulationEnvironment
 from .surface_connection import SurfaceConnection
 from .utils import CSV_READ_CONFIGS
+from .utils.namelist import INT_TYPES
 from .visualization import Visualization
 from .wall_vent import WallVent
 
@@ -992,7 +993,7 @@ class CFASTModel:
         """Resolve an identifier (index or id string) against a component list."""
         _, attr, label, id_fields = _COMPONENT_SPECS[kind]
 
-        if isinstance(identifier, int):
+        if isinstance(identifier, INT_TYPES):
             return identifier
 
         if isinstance(identifier, str):

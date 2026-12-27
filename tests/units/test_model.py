@@ -1899,6 +1899,7 @@ class TestCFASTModel:
 
         # Index and string id both resolve to the same component (verified via id)
         assert model.update_fire_params(fire=0).fires[0].id == model.fires[0].id
+        assert model.update_fire_params(fire=np.int64(0)).fires[0].id == "FIRE1"  # type: ignore[arg-type]
         assert model.update_fire_params(fire="FIRE1").fires[0].id == model.fires[0].id
         assert (
             model.update_compartment_params(compartment="ROOM1").compartments[0].id
@@ -2408,3 +2409,12 @@ class TestCFASTModelValidateDependencies:
         with warnings.catch_warnings():
             warnings.simplefilter("error")
             self._make(sim_env, [room1], fires=[fire], devices=[device])
+
+    def test_unsigned_dimensions_do_not_warn(self, sim_env):
+        """Test that NumPy unsigned dimensions do not overflow in the location checks."""
+        size = np.uint8(5)
+        room = Compartment(id="ROOM1", width=size, depth=size, height=size)  # type: ignore[arg-type]
+        fire = Fire(id="F1", comp_id="ROOM1", fire_id="PU", location=[1.0, 1.0])
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            self._make(sim_env, [room], fires=[fire])
