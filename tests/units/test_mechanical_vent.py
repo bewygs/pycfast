@@ -224,6 +224,11 @@ class TestMechanicalVent:
         with pytest.raises(ValueError, match=r"must be in \[0, 1\]"):
             make_mechanical_vent(fraction=[-0.5, 1.0])
 
+    def test_init_invalid_criterion(self, make_mechanical_vent):
+        """Test that an unknown criterion is rejected."""
+        with pytest.raises(ValueError, match="must be one of"):
+            make_mechanical_vent(open_close_criterion="INVALID")
+
     def test_init_negative_filter_time_warning(self, make_mechanical_vent):
         """Test that a warning is raised for negative filter_time."""
         with pytest.warns(UserWarning, match="filter_time.*is negative"):
