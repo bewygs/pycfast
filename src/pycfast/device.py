@@ -76,8 +76,8 @@ class Device(CFASTComponent):
         material (default, unitless, default value: 0.5), or an absolute depth in
         meters from the front surface when ``depth_units='M'``.
     depth_units : str
-        Units for depth measurement. Options: "FRACTION", "M" for meters.
-        Default value: "FRACTION".
+        Units for depth measurement. Must be "FRACTION" or "M" (meters), in upper
+        case. Default value: "FRACTION".
     setpoint : float, optional
         Temperature at or above which the detector link activates.
         Required for HEAT_DETECTOR and SPRINKLER. Default units: °C.
@@ -110,6 +110,7 @@ class Device(CFASTComponent):
         If spray_density is negative.
         If both normal and surface_orientation are specified or both are None.
         If normal vector does not contain exactly 3 values.
+        If depth_units of a target is not "FRACTION" or "M".
         If unknown device type is specified.
 
     Examples
@@ -360,6 +361,13 @@ class Device(CFASTComponent):
                         f"Device '{self.id}': normal components must be numbers "
                         "(int or float)."
                     )
+
+            # CFAST reads any other value as meters but we enforce explicit units for clarity
+            if self.depth_units not in {"FRACTION", "M"}:
+                raise ValueError(
+                    f"Target '{self.id}': depth_units must be 'FRACTION' or 'M', "
+                    f"got {self.depth_units!r}."
+                )
 
             if self.temperature_depth is not None:
                 if self.depth_units == "M":

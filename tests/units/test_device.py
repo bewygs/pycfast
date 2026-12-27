@@ -334,6 +334,19 @@ class TestDevice:
                 temperature_depth=1.5,
             )
 
+    def test_invalid_depth_units(self):
+        """Test that a unit CFAST would read as meters fails."""
+        with pytest.raises(ValueError, match="must be 'FRACTION' or 'M'"):
+            Device(
+                id="TARGET1",
+                comp_id="ROOM1",
+                location=[1.0, 2.0, 1.5],
+                type="PLATE",
+                material_id="STEEL",
+                normal=[0, 0, -1],
+                depth_units="fraction",
+            )
+
     def test_init_invalid_temperature_depth_meters(self):
         """Test that temperature_depth <= 0 fails when depth_units='M'."""
         with pytest.raises(ValueError, match=r"must be > 0 when depth_units='M'"):

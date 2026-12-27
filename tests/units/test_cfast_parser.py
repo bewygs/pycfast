@@ -1312,6 +1312,22 @@ class TestParseCFASTFile:
         content = saved.read_text()
         assert content.count("TEMPERATURE_DEPTH = 0.5 DEPTH_UNITS = 'FRACTION'") == 2
 
+    # remove this test and the "DISTANCE" case in the parser once NIST fixes it
+    def test_target_depth_units_distance(self, tmp_path: Path):
+        """Test that DEPTH_UNITS = 'DISTANCE' is read as meters, as CFAST does."""
+        source = tmp_path / "source.in"
+        source.write_text(
+            "&HEAD VERSION = 7700, TITLE = 'Test' /\n"
+            "&MATL ID = 'M1' MATERIAL = 'M1' CONDUCTIVITY = 0.16 DENSITY = 790"
+            " SPECIFIC_HEAT = 0.9 THICKNESS = 0.016 EMISSIVITY = 0.9 /\n"
+            "&COMP ID = 'R1' DEPTH = 4 HEIGHT = 3 WIDTH = 4 ORIGIN = 0, 0, 0 /\n"
+            "&DEVC ID = 'T1' COMP_ID = 'R1' LOCATION = 1, 1, 1 TYPE = 'PLATE'"
+            " MATL_ID = 'M1' NORMAL = 0, 0, 1 TEMPERATURE_DEPTH = 0.01"
+            " DEPTH_UNITS = 'DISTANCE' /\n"
+        )
+
+        assert parse_cfast_file(source).devices[0].depth_units == "M"
+
     def test_parse_cfast_file_success(self):
         """Test successful parsing using convenience function."""
         content = """&HEAD VERSION = 7600, TITLE = 'Test Simulation' /

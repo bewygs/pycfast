@@ -922,6 +922,9 @@ class CFASTParser:
                 },
             }
             device_params = self._extract_params(params, param_map)
+            # Used by a NIST verification file, CFAST reads it as meters
+            if device_params["depth_units"] == "DISTANCE":
+                device_params["depth_units"] = "M"
             device = Device(**device_params)
 
         elif device_type == "HEAT_DETECTOR":

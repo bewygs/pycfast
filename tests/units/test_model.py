@@ -712,18 +712,31 @@ class TestCFASTModel:
 
     @pytest.mark.usefixtures("cfast_on_path")
     @patch("subprocess.run")
-    def test_run_keeps_input_file_named_like_an_output(self, mock_subprocess, tmp_path):
-        """An input file named like a CFAST output is not deleted before the run."""
-        model = self.create_minimal_model()
-        model.file_name = str(tmp_path / "run.out")
+    def test_run_without_extension_replaces_old_input(self, mock_subprocess, tmp_path):
+        """CFAST reads "case.in" when it gets "case", so it must be the new file."""
+        old_input = tmp_path / "case.in"
+        old_input.write_text("old")
         mock_subprocess.return_value = Mock(
             returncode=0, stdout="Normal exit from CFAST", stderr=""
         )
 
+        model = self.create_minimal_model()
         with pytest.warns(RuntimeWarning, match="not found"):
-            model.run()
+            model.run(file_name=str(tmp_path / "case"))
 
-        assert (tmp_path / "run.out").exists()
+        assert "Test Simulation" in old_input.read_text()
+        assert not (tmp_path / "case").exists()
+        assert model.file_name == "test.in"
+
+    @pytest.mark.parametrize(
+        ("file_name", "expected"),
+        [("case", "case.in"), ("case.v2", "case.v2.in")],
+    )
+    def test_file_name_extension(self, file_name, expected):
+        """Test that ".in" is added to any name that does not end with it."""
+        model = self.create_minimal_model()
+        model.file_name = file_name
+        assert model.file_name == expected
 
     @pytest.mark.usefixtures("cfast_on_path")
     @pytest.mark.parametrize(
@@ -2021,6 +2034,23 @@ class TestCFASTModelValidateDependencies:
         fire_dup = Fire(id="FIRE1", comp_id="ROOM1", fire_id="PU", location=[2.0, 2.0])
         with pytest.raises(ValueError, match="Duplicate id 'FIRE1'"):
             self._make(sim_env, [room1], fires=[fire, fire_dup])
+
+    def test_fire_id_max_length_in_bytes(self, sim_env, room1):
+        """Test that the limit also applies to fires and counts "é" as 2, as in CFAST."""
+        fire = Fire(id="é" * 26, comp_id="ROOM1", fire_id="PU", location=[1.0, 1.0])
+        with pytest.raises(ValueError, match="the maximum is 50 characters"):
+            self._make(sim_env, [room1], fires=[fire])
+
+    @pytest.mark.parametrize(
+        ("leak_area_ratio", "max_length"),
+        [((0, 0), 50), ((0, 0, 0.001), 37)],
+    )
+    def test_compartment_id_max_length(self, sim_env, leak_area_ratio, max_length):
+        """Test the longest compartment id, shorter with leaks ("Ceiling Leak <id>")."""
+        room = Compartment(id="a" * max_length, leak_area_ratio=leak_area_ratio)
+        model = self._make(sim_env, [room])
+        with pytest.raises(ValueError, match=f"the maximum is {max_length}"):
+            model.update_compartment_params(id="a" * (max_length + 1))
 
     def test_shared_fire_definition_allowed(self, sim_env, room1):
         """Two fires referencing one shared definition validate cleanly."""
