@@ -1257,6 +1257,61 @@ class TestParseCFASTFile:
         assert model.compartments[0].flow_coefficient == 0.05
         assert model.wall_vents[0].flow_coefficient == 0.3
 
+    @pytest.mark.parametrize(
+        "vent",
+        [
+            "TYPE = 'WALL' BOTTOM = 0 HEIGHT = 2 WIDTH = 1 FACE = 'FRONT' OFFSET = 1",
+            "TYPE = 'CEILING' AREA = 1 SHAPE = 'ROUND' OFFSETS = 1, 1",
+            "TYPE = 'MECHANICAL' AREAS = 1, 1 HEIGHTS = 2, 2 FLOW = 1",
+        ],
+        ids=["wall", "ceiling", "mechanical"],
+    )
+    def test_vent_without_criterion_round_trip(self, tmp_path: Path, vent: str):
+        """Test that T and F are kept when CRITERION is missing."""
+        source = tmp_path / "source.in"
+        source.write_text(
+            "&HEAD VERSION = 7700, TITLE = 'Test' /\n"
+            "&COMP ID = 'R1' DEPTH = 4 HEIGHT = 3 WIDTH = 4 ORIGIN = 0, 0, 0 /\n"
+            f"&VENT ID = 'V1' COMP_IDS = 'R1', 'OUTSIDE' {vent} T = 0, 30 F = 1, 0 /\n"
+        )
+        saved = tmp_path / "saved.in"
+        parse_cfast_file(source, saved).save()
+
+        assert "CRITERION = 'TIME' T = 0, 30 F = 1, 0" in saved.read_text()
+
+    def test_vent_single_point_round_trip(self, tmp_path: Path):
+        """Test that a constant opening given by a single T and F is kept."""
+        source = tmp_path / "source.in"
+        source.write_text(
+            "&HEAD VERSION = 7700, TITLE = 'Test' /\n"
+            "&COMP ID = 'R1' DEPTH = 4 HEIGHT = 3 WIDTH = 4 ORIGIN = 0, 0, 0 /\n"
+            "&VENT TYPE = 'WALL' ID = 'V1' COMP_IDS = 'R1', 'OUTSIDE' BOTTOM = 0"
+            " HEIGHT = 2 WIDTH = 1 FACE = 'FRONT' OFFSET = 1 T = 0 F = 0.5 /\n"
+        )
+        saved = tmp_path / "saved.in"
+        parse_cfast_file(source, saved).save()
+
+        assert "T = 0 F = 0.5" in saved.read_text()
+
+    def test_target_depth_defaults_round_trip(self, tmp_path: Path):
+        """Test that a missing TEMPERATURE_DEPTH or DEPTH_UNITS gets the CFAST default."""
+        source = tmp_path / "source.in"
+        source.write_text(
+            "&HEAD VERSION = 7700, TITLE = 'Test' /\n"
+            "&MATL ID = 'M1' MATERIAL = 'M1' CONDUCTIVITY = 0.16 DENSITY = 790"
+            " SPECIFIC_HEAT = 0.9 THICKNESS = 0.016 EMISSIVITY = 0.9 /\n"
+            "&COMP ID = 'R1' DEPTH = 4 HEIGHT = 3 WIDTH = 4 ORIGIN = 0, 0, 0 /\n"
+            "&DEVC ID = 'T1' COMP_ID = 'R1' LOCATION = 1, 1, 1 TYPE = 'PLATE'"
+            " MATL_ID = 'M1' NORMAL = 0, 0, 1 TEMPERATURE_DEPTH = 0.5 /\n"
+            "&DEVC ID = 'T2' COMP_ID = 'R1' LOCATION = 1, 1, 1 TYPE = 'PLATE'"
+            " MATL_ID = 'M1' NORMAL = 0, 0, 1 /\n"
+        )
+        saved = tmp_path / "saved.in"
+        parse_cfast_file(source, saved).save()
+
+        content = saved.read_text()
+        assert content.count("TEMPERATURE_DEPTH = 0.5 DEPTH_UNITS = 'FRACTION'") == 2
+
     def test_parse_cfast_file_success(self):
         """Test successful parsing using convenience function."""
         content = """&HEAD VERSION = 7600, TITLE = 'Test Simulation' /

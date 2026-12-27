@@ -49,6 +49,7 @@ class CeilingFloorVent(CFASTComponent):
     open_close_criterion : str, optional
         The opening/closing can be controlled by a user-specified time, or by a user-specified
         target's surface temperature or incident heat flux. Options: "TIME", "TEMPERATURE", "FLUX".
+        Default value: "TIME".
     time : list[float], optional
         Time during the simulation at which to begin or end a change in the open fraction.
         For time-based opening changes, this is a series of time points associated with
@@ -142,6 +143,13 @@ class CeilingFloorVent(CFASTComponent):
         self._validate()
         self._initialized = True
 
+    @property
+    def _criterion(self) -> str | None:
+        """Use TIME, like CFAST, when time and fraction are given without a criterion."""
+        if self.open_close_criterion is None and self.time and self.fraction:
+            return "TIME"
+        return self.open_close_criterion
+
     def _validate(self) -> None:
         """Validate the current state of the ceiling/floor vent attributes.
 
@@ -222,9 +230,9 @@ class CeilingFloorVent(CFASTComponent):
                 f"CeilingFloorVent '{self.id}': shape must be 'ROUND' or 'SQUARE', got '{self.shape}'."
             )
 
-        if self.open_close_criterion is not None:
+        if self._criterion is not None:
             valid_criteria = {"TIME", "TEMPERATURE", "FLUX"}
-            if self.open_close_criterion not in valid_criteria:
+            if self._criterion not in valid_criteria:
                 raise ValueError(
                     f"CeilingFloorVent '{self.id}': open_close_criterion must be one of {valid_criteria}, got '{self.open_close_criterion}'."
                 )
@@ -242,7 +250,7 @@ class CeilingFloorVent(CFASTComponent):
                 raise ValueError(
                     f"CeilingFloorVent '{self.id}': device_id must be specified when open_close_criterion is '{self.open_close_criterion}'."
                 )
-            if self.open_close_criterion == "TIME":
+            if self._criterion == "TIME":
                 if self.time is None or self.fraction is None:
                     raise ValueError(
                         f"CeilingFloorVent '{self.id}': time and fraction must be specified when open_close_criterion is 'TIME'."
@@ -316,14 +324,14 @@ class CeilingFloorVent(CFASTComponent):
         rec.add_field("AREA", self.area)
         rec.add_field("SHAPE", self.shape)
 
-        if self.open_close_criterion is not None:
-            rec.add_field("CRITERION", self.open_close_criterion)
+        if self._criterion is not None:
+            rec.add_field("CRITERION", self._criterion)
             if self.open_close_criterion in {"TEMPERATURE", "FLUX"}:
                 rec.add_numeric_field("SETPOINT", self.set_point)
                 rec.add_field("DEVC_ID", self.device_id)
                 rec.add_field("PRE_FRACTION", self.pre_fraction)
                 rec.add_field("POST_FRACTION", self.post_fraction)
-            if self.open_close_criterion == "TIME":
+            if self._criterion == "TIME":
                 rec.add_list_field("T", self.time)
                 rec.add_list_field("F", self.fraction)
         rec.add_list_field("OFFSETS", self.offsets)

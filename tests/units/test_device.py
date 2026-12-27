@@ -262,8 +262,10 @@ class TestDevice:
             normal=[0, 0, -1],
             # temperature_depth not specified, should use default
         )
-        # Should use default value of 0.5
-        assert device.temperature_depth == 0.5
+        # Same defaults as CFAST
+        assert "TEMPERATURE_DEPTH = 0.5 DEPTH_UNITS = 'FRACTION'" in (
+            device.to_input_string()
+        )
 
     def test_init_target_both_normal_and_orientation(self):
         """Test that target initialization fails with both normal and surface_orientation."""
@@ -769,7 +771,7 @@ class TestDevice:
         assert "in 'LIVING_ROOM'" in str_repr
         assert "at (1.0, 2.0, 1.5)" in str_repr
         assert "material: STEEL" in str_repr
-        assert "depth: 0.001m" in str_repr
+        assert "depth: 0.001 (fraction)" in str_repr
         assert "thickness: 0.002m" in str_repr
 
     def test_str_heat_detector(self):

@@ -550,6 +550,7 @@ class TestMechanicalVentSetattrValidation:
         with pytest.raises(ValueError, match="Zero flow pressure must be greater"):
             vent.cutoffs = [300, 100]
 
+    @pytest.mark.parametrize("criterion", ["TIME", None])
     @pytest.mark.parametrize(
         ("key", "value"),
         [
@@ -557,10 +558,12 @@ class TestMechanicalVentSetattrValidation:
             pytest.param("fraction", [1.0], id="fraction-shorter-than-time"),
         ],
     )
-    def test_setattr_mismatched_time_fraction(self, make_mechanical_vent, key, value):
+    def test_setattr_mismatched_time_fraction(
+        self, make_mechanical_vent, criterion, key, value
+    ):
         """Setting mismatched time/fraction list lengths raises."""
         vent = make_mechanical_vent(
-            open_close_criterion="TIME",
+            open_close_criterion=criterion,
             time=[0.0, 100.0],
             fraction=[1.0, 0.5],
         )
