@@ -942,6 +942,23 @@ class TestFireDataTableMonotonicity:
             ]
 
 
+class TestFireDataTableLength:
+    """Test the number of points accepted in data_table."""
+
+    def test_too_many_points(self, make_fire):
+        """CFAST reads 200 points per curve, one more is refused."""
+        rows = [[t, 100, 0.5, 0.1, 0.01, 0.01, 0, 0, 0] for t in range(201)]
+        assert len(make_fire(data_table=rows[:200]).data_table) == 200
+
+        with pytest.raises(ValueError, match="has 201 points.*at most 200.*Resample"):
+            make_fire(data_table=rows)
+
+    def test_numpy_array_without_rows(self, make_fire):
+        """An empty array is refused like an empty list."""
+        with pytest.raises(ValueError, match="must contain at least one row"):
+            make_fire(data_table=np.zeros((0, 9)))
+
+
 class TestFireSetattrValidation:
     """Test validation triggered on attribute mutation."""
 
