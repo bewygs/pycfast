@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import os
 import pickle
 import subprocess
@@ -1221,15 +1222,18 @@ class TestCFASTModel:
 
     @pytest.mark.filterwarnings("ignore::RuntimeWarning")
     @pytest.mark.usefixtures("cfast_on_path")
+    @pytest.mark.parametrize("error", [None, subprocess.CalledProcessError(1, "cfast")])
     @patch("subprocess.run")
     def test_view_cfast_input_file_after_run_with_alternate_filename(
-        self, mock_subprocess, tmp_path, capsys
+        self, mock_subprocess, error, tmp_path, capsys
     ):
-        """The file written by run(file_name=...) is shown, not an earlier one."""
+        """The file written by run(file_name=...) is shown, even if CFAST fails."""
+        mock_subprocess.side_effect = error
         alternate = tmp_path / "alternate.in"
         model = self.create_minimal_model()
 
-        model.run(file_name=str(alternate))
+        with contextlib.suppress(subprocess.CalledProcessError):
+            model.run(file_name=str(alternate))
         model.view_cfast_input_file(pretty_print=False)
 
         assert capsys.readouterr().out == alternate.read_text(encoding="utf-8") + "\n"
