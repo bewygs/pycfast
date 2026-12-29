@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import os
 import pickle
 import subprocess
@@ -173,6 +174,37 @@ class TestCFASTModel:
         model.extra_arguments = ["-v", "--debug"]
 
         assert model.extra_arguments == ["-v", "--debug"]
+
+    @pytest.mark.parametrize(
+        "attr",
+        [
+            "compartments",
+            "material_properties",
+            "wall_vents",
+            "ceiling_floor_vents",
+            "mechanical_vents",
+            "fires",
+            "devices",
+            "surface_connections",
+            "visualizations",
+            "extra_arguments",
+        ],
+    )
+    def test_list_from_generator_or_none(self, attr):
+        """A generator is kept as a list, and None gives an empty list."""
+        model = self.create_full_model()
+        items = getattr(model, attr) or ["-V"]
+        kwargs = {"compartments": model.compartments, attr: (item for item in items)}
+
+        model = CFASTModel(model.simulation_environment, **kwargs)
+        assert getattr(model, attr) == items
+        setattr(model, attr, (item for item in items))
+        assert getattr(model, attr) == items
+        setattr(model, attr, None)
+        assert getattr(model, attr) == []
+        # A list is not copied, so the user can still change it
+        setattr(model, attr, items)
+        assert getattr(model, attr) is items
 
     def test_init_with_custom_cfast_exe(self):
         """Test initialization with custom CFAST executable path."""
@@ -565,6 +597,29 @@ class TestCFASTModel:
 
         assert mock_subprocess.call_args.args[0][0] == str(exe)
 
+    @pytest.mark.skipif(os.name == "nt", reason="Windows itself simplifies link/..")
+    @pytest.mark.filterwarnings("ignore::RuntimeWarning")
+    @patch("subprocess.run")
+    def test_run_symbolic_link_followed_by_dots(
+        self, mock_subprocess, tmp_path, monkeypatch
+    ):
+        """In "link/..", the link is followed first, as the system does."""
+        real = tmp_path / "real"
+        (real / "sub").mkdir(parents=True)
+        (real / "cfast").touch(mode=0o755)
+        (tmp_path / "link").symlink_to(real / "sub")
+        monkeypatch.chdir(tmp_path)
+        model = self.create_minimal_model()
+        model.cfast_exe = "link/../cfast"
+
+        model.run(file_name="link/../case.in")
+
+        assert os.path.samefile(mock_subprocess.call_args.args[0][0], real / "cfast")
+        assert os.path.samefile(mock_subprocess.call_args.kwargs["cwd"], real)
+        assert (real / "case.in").exists()
+        # Without a link, the path is still simplified
+        assert model.save("real/../case.in") == str(tmp_path / "case.in")
+
     @pytest.mark.usefixtures("cfast_on_path")
     @patch("subprocess.run")
     @patch("pandas.read_csv")
@@ -749,6 +804,62 @@ class TestCFASTModel:
         assert "Test Simulation" in old_input.read_text()
         assert not (tmp_path / "case").exists()
         assert model.file_name == "test.in"
+
+    @pytest.mark.filterwarnings("ignore::RuntimeWarning")
+    @pytest.mark.usefixtures("cfast_on_path")
+    @pytest.mark.parametrize("method", ["run", "save"])
+    @patch("subprocess.run")
+    def test_file_name_argument_does_not_change_the_model(
+        self, mock_subprocess, method, tmp_path
+    ):
+        """Another thread can use the model during run() or save()."""
+        model = self.create_minimal_model()
+        seen = []
+
+        def to_input_string(self):
+            seen.append(model.file_name)
+            return ""
+
+        with patch.object(SimulationEnvironment, "to_input_string", to_input_string):
+            getattr(model, method)(file_name=str(tmp_path / "other.in"))
+
+        assert seen == ["test.in"]
+
+    @pytest.mark.usefixtures("cfast_on_path")
+    @pytest.mark.parametrize(
+        ("error", "expected"),
+        [
+            (None, "'{}', so results can be truncated. CFAST reported: Maximum iter"),
+            (subprocess.CalledProcessError(1, "cfast"), "output:\nMaximum iteration"),
+            (subprocess.TimeoutExpired("cfast", 1), "'{}' exceeded timeout"),
+        ],
+        ids=["early_stop", "error", "timeout"],
+    )
+    @patch("subprocess.run")
+    def test_run_file_name_argument_in_messages(
+        self, mock_subprocess, error, expected, tmp_path
+    ):
+        """The messages use the name and the log of this run, not those of the model."""
+        model = self.create_minimal_model()
+        file_name = str(tmp_path / "other.in")
+
+        def fake_cfast(*args, **kwargs):
+            (tmp_path / "other.log").write_text("Maximum iteration exit from CFAST")
+            if error:
+                raise error
+            return Mock(returncode=0, stdout="", stderr="")
+
+        mock_subprocess.side_effect = fake_cfast
+
+        with warnings.catch_warnings(record=True) as record:
+            warnings.simplefilter("always")
+            try:
+                model.run(file_name=file_name)
+                message = str(record[0].message)
+            except subprocess.CalledProcessError as e:
+                message = e.stderr
+
+        assert expected.format(file_name) in message
 
     @pytest.mark.parametrize(
         ("file_name", "expected"),
@@ -1111,15 +1222,18 @@ class TestCFASTModel:
 
     @pytest.mark.filterwarnings("ignore::RuntimeWarning")
     @pytest.mark.usefixtures("cfast_on_path")
+    @pytest.mark.parametrize("error", [None, subprocess.CalledProcessError(1, "cfast")])
     @patch("subprocess.run")
     def test_view_cfast_input_file_after_run_with_alternate_filename(
-        self, mock_subprocess, tmp_path, capsys
+        self, mock_subprocess, error, tmp_path, capsys
     ):
-        """The file written by run(file_name=...) is shown, not an earlier one."""
+        """The file written by run(file_name=...) is shown, even if CFAST fails."""
+        mock_subprocess.side_effect = error
         alternate = tmp_path / "alternate.in"
         model = self.create_minimal_model()
 
-        model.run(file_name=str(alternate))
+        with contextlib.suppress(subprocess.CalledProcessError):
+            model.run(file_name=str(alternate))
         model.view_cfast_input_file(pretty_print=False)
 
         assert capsys.readouterr().out == alternate.read_text(encoding="utf-8") + "\n"
