@@ -371,15 +371,15 @@ class Device(CFASTComponent):
 
             if self.temperature_depth is not None:
                 if self.depth_units == "M":
-                    if self.temperature_depth <= 0.0:
+                    if self.temperature_depth < 0.0:
                         raise ValueError(
-                            f"Target '{self.id}': temperature_depth={self.temperature_depth} must be > 0 when depth_units='M'."
+                            f"Target '{self.id}': temperature_depth={self.temperature_depth} must be >= 0 when depth_units='M'."
                         )
                 elif not 0.0 <= self.temperature_depth <= 1.0:
                     raise ValueError(
                         f"Target '{self.id}': temperature_depth={self.temperature_depth} must be in [0, 1] when depth_units is not 'M'."
                     )
-                # upper bound (< material thickness) is checked in CFASTModel._validate_dependencies
+                # upper bound (target thickness) is checked in CFASTModel._validate_dependencies
 
         elif self.type in detector_types:
             if self.type == "HEAT_DETECTOR":

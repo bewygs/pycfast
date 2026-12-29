@@ -177,11 +177,20 @@ class CFASTParser:
 
         self.reset()
 
-        with open(file_path, encoding="utf-8") as f:
-            content = f.read()
+        try:
+            with open(file_path, encoding="utf-8") as f:
+                content = f.read()
+        except UnicodeDecodeError:
+            try:
+                with open(file_path, encoding="cp1252") as f:
+                    content = f.read()
+            except UnicodeDecodeError as e:
+                raise ValueError(
+                    f"Unknown encoding in {file_path}, save the file in UTF-8."
+                ) from e
 
         try:
-            nml_data = f90nml.read(file_path)
+            nml_data = f90nml.reads(content)
         except Exception as e:
             raise ValueError(f"Failed to parse CFAST file: {e}") from e
 
@@ -618,7 +627,7 @@ class CFASTParser:
         """Parse MATL namelist block."""
         param_map = {
             "id": {"source": "ID", "required": True, "type": str},
-            "material": {"source": "MATERIAL", "required": True, "type": str},
+            "material": {"source": "MATERIAL", "default": "NULL", "type": str},
             "conductivity": {"source": "CONDUCTIVITY", "required": True, "type": float},
             "density": {"source": "DENSITY", "required": True, "type": float},
             "specific_heat": {
@@ -716,7 +725,7 @@ class CFASTParser:
             "height": {"source": "HEIGHT", "default": 0, "type": float},
             "width": {"source": "WIDTH", "required": True, "type": float},
             "face": {"source": "FACE", "default": "", "type": str},
-            "offset": {"source": "OFFSET", "required": True, "type": float},
+            "offset": {"source": "OFFSET", "default": 0, "type": float},
             "open_close_criterion": {"source": "CRITERION", "type": str},
             "time": {"source": "T", "type": list},
             "fraction": {"source": "F", "type": list},
@@ -844,10 +853,10 @@ class CFASTParser:
 
         param_map = {
             "carbon": {"source": "CARBON", "required": True, "type": float},
-            "chlorine": {"source": "CHLORINE", "required": True, "type": float},
+            "chlorine": {"source": "CHLORINE", "default": 0, "type": float},
             "hydrogen": {"source": "HYDROGEN", "required": True, "type": float},
-            "nitrogen": {"source": "NITROGEN", "required": True, "type": float},
-            "oxygen": {"source": "OXYGEN", "required": True, "type": float},
+            "nitrogen": {"source": "NITROGEN", "default": 0, "type": float},
+            "oxygen": {"source": "OXYGEN", "default": 0, "type": float},
             "heat_of_combustion": {
                 "source": "HEAT_OF_COMBUSTION",
                 "required": True,

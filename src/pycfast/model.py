@@ -1437,12 +1437,16 @@ class CFASTModel:
                 and device.type in {"PLATE", "CYLINDER"}
                 and getattr(device, "depth_units", None) == "M"
                 and device.temperature_depth is not None
-                and device.temperature_depth >= material_map[m_id].thickness
             ):
-                raise ValueError(
-                    f"Device '{device.id}': temperature_depth={device.temperature_depth} m must be less than "
-                    f"material '{m_id}' thickness={material_map[m_id].thickness} m."
-                )
+                if device.thickness:
+                    thickness = device.thickness
+                else:
+                    thickness = material_map[m_id].thickness
+                if device.temperature_depth > thickness:
+                    raise ValueError(
+                        f"Device '{device.id}': temperature_depth={device.temperature_depth} m must not exceed "
+                        f"the target thickness={thickness} m."
+                    )
 
         for comp in self.compartments:
             for attr in ("ceiling_mat_id", "wall_mat_id", "floor_mat_id"):
