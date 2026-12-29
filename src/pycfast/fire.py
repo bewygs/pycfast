@@ -866,6 +866,11 @@ class Fire(CFASTComponent):
                     f"Fire '{self.id}': device_id must be specified when "
                     f"ignition_criterion is '{self.ignition_criterion}'."
                 )
+        elif self.device_id is not None:
+            raise ValueError(
+                f"Fire '{self.id}': device_id requires ignition_criterion "
+                "'TEMPERATURE' or 'FLUX'."
+            )
 
         if len(self.location) != 2:
             raise ValueError(
