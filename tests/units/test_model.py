@@ -2094,6 +2094,18 @@ class TestCFASTModel:
             model.add(bad_fire)
         assert len(model.fires) == 1
 
+    @pytest.mark.parametrize("method", ["run", "save"])
+    def test_run_and_save_check_the_model_again(self, method, tmp_path) -> None:
+        """A component added to a list is checked before the file is written."""
+        model = self.create_full_model()
+        model.file_name = str(tmp_path / "test.in")
+        model.fires.append(
+            Fire(id="FIRE2", comp_id="UNKNOWN", fire_id="WOOD", location=[2.0, 2.0])
+        )
+        with pytest.raises(ValueError, match="does not match any defined compartment"):
+            getattr(model, method)()
+        assert list(tmp_path.iterdir()) == []
+
 
 class TestCFASTModelValidateDependencies:
     """Test _validate_dependencies cross-component constraints."""
@@ -2546,10 +2558,13 @@ class TestCFASTModelValidateDependencies:
 
     @pytest.mark.parametrize("location", [[10.0, 10.0], [-3.1, 1.0], [1.0, -4.1]])
     def test_fire_location_outside_compartment_warning(self, sim_env, room1, location):
-        """Test that a fire outside compartment bounds raises UserWarning."""
+        """Test the warning and that it points at the caller's code."""
         fire = Fire(id="F1", comp_id="ROOM1", fire_id="PU", location=location)
-        with pytest.warns(UserWarning, match="location=.* is outside compartment"):
+        with pytest.warns(
+            UserWarning, match="location=.* is outside compartment"
+        ) as record:
             self._make(sim_env, [room1], fires=[fire])
+        assert record[0].filename == __file__
 
     @pytest.mark.parametrize(
         "location",
@@ -2558,10 +2573,13 @@ class TestCFASTModelValidateDependencies:
     def test_device_location_outside_compartment_warning(
         self, sim_env, room1, location
     ):
-        """Test that a device outside compartment bounds raises UserWarning."""
+        """Test the warning and that it points at the caller's code."""
         device = Device.create_heat_detector("HD1", "ROOM1", location, 70.0, 50.0)
-        with pytest.warns(UserWarning, match="location=.* is outside compartment"):
+        with pytest.warns(
+            UserWarning, match="location=.* is outside compartment"
+        ) as record:
             self._make(sim_env, [room1], devices=[device])
+        assert record[0].filename == __file__
 
     def test_negative_locations_do_not_warn(self, sim_env, room1):
         """Test that positions measured from the opposite walls are accepted."""
