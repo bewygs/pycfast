@@ -32,6 +32,7 @@ from .simulation_environment import SimulationEnvironment
 from .surface_connection import SurfaceConnection
 from .utils import CSV_READ_CONFIGS
 from .utils.namelist import INT_TYPES
+from .utils.stacklevel import user_stacklevel
 from .visualization import Visualization
 from .wall_vent import WallVent
 
@@ -425,6 +426,8 @@ class CFASTModel:
         ValueError:
             If the file name has more than 64 characters before ``.in``, more
             than 7 dashes, or both ``-F`` and ``-C``: CFAST 7 cannot run it.
+            Also if the model is no longer valid, for example after
+            ``model.fires.append(...)`` with an unknown ``comp_id``.
 
         Warns
         -----
@@ -1117,6 +1120,12 @@ class CFASTModel:
         str
             Absolute path to the saved input file.
 
+        Raises
+        ------
+        ValueError
+            If the model is no longer valid, for example after
+            ``model.fires.append(...)`` with an unknown ``comp_id``.
+
         Examples
         --------
         >>> # Save with default filename
@@ -1259,6 +1268,8 @@ class CFASTModel:
         The file is written to the current working directory unless
         an absolute path is specified in file_name.
         """
+        # The lists of components can change after the model is created
+        self._validate_dependencies()
         abs_input_file_path = os.path.abspath(self.file_name)
         content_parts = []
 
@@ -1555,7 +1566,7 @@ class CFASTModel:
                         f"Fire '{fire.id}': location={fire.location} is outside compartment "
                         f"'{fire_comp.id}' dimensions ({fire_comp.width} x {fire_comp.depth}).",
                         UserWarning,
-                        stacklevel=2,
+                        stacklevel=user_stacklevel(),
                     )
 
         # Device position outside compartment dimensions
@@ -1579,7 +1590,7 @@ class CFASTModel:
                         f"Device '{device.id}': location={device.location} is outside compartment "
                         f"'{dev_comp.id}' dimensions ({dev_comp.width} x {dev_comp.depth} x {dev_comp.height}).",
                         UserWarning,
-                        stacklevel=2,
+                        stacklevel=user_stacklevel(),
                     )
 
         avail_fire_ids = {fire.id for fire in self.fires}

@@ -981,6 +981,24 @@ class TestFireSetattrValidation:
         ):
             fire.location = location
 
+    @pytest.mark.parametrize(
+        ("attr", "value", "error"),
+        [
+            pytest.param("location", 5, TypeError, id="fire"),
+            pytest.param("carbon", -1, ValueError, id="definition"),
+            pytest.param(
+                "data_table", [[10] + [0] * 8, [0] * 9], ValueError, id="data-table"
+            ),
+        ],
+    )
+    def test_setattr_refused_value_is_not_kept(self, make_fire, attr, value, error):
+        """A refused value does not replace the previous one."""
+        fire = make_fire()
+        previous = getattr(fire, attr)
+        with pytest.raises(error):
+            setattr(fire, attr, value)
+        assert getattr(fire, attr) == previous
+
 
 class TestFireDefinition:
     """Tests for the FireDefinition class and the Fire `definition` argument."""
