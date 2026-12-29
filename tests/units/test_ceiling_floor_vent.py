@@ -469,7 +469,7 @@ class TestCeilingFloorVent:
 
         str_repr = str(vent)
         assert "Ceiling/Floor Vent 'STAIR_OPENING':" in str_repr
-        assert "UPPER_ROOM ↕ LOWER_ROOM" in str_repr
+        assert "UPPER_ROOM <-> LOWER_ROOM" in str_repr
         assert "area: 3.5 m²" in str_repr
         assert "shape: ROUND" in str_repr
 
