@@ -422,6 +422,9 @@ class CFASTModel:
             If CFAST executable is not found
         pd.errors.ParserError:
             If output CSV files cannot be parsed
+        ValueError:
+            If the file name has more than 64 characters before ``.in``, more
+            than 7 dashes, or both ``-F`` and ``-C``: CFAST 7 cannot run it.
 
         Warns
         -----
@@ -480,6 +483,21 @@ class CFASTModel:
                     "different. Use '_' instead of '-' in the file name.",
                     RuntimeWarning,
                     stacklevel=2,
+                )
+            # -F (full output) and -C (compact output) together stop CFAST. It also
+            # fails, or never ends, when dashes split the name in more than 8 parts.
+            read_part = re.split("[ ,]", input_name)[0].lower()
+            if ("-f" in read_part and "-c" in read_part) or read_part.count("-") > 7:
+                raise ValueError(
+                    f"CFAST 7 cannot run the file name '{input_name}': it reads '-' as "
+                    "the start of a command-line option, and fails with both '-f' and "
+                    "'-c' or with more than 7 dashes. Use '_' instead of '-' in the "
+                    "file name."
+                )
+            if len(Path(self.file_name).stem.encode()) > 64:
+                raise ValueError(
+                    f"The file name '{input_name}' is too long: CFAST 7 only reads 64 "
+                    "characters before '.in' (an accented letter counts for 2)."
                 )
 
             input_file_path = self._write_input()
@@ -565,6 +583,12 @@ class CFASTModel:
                         read_args = {
                             k: v for k, v in read_params.items() if v is not None
                         }
+                        # CFAST splits longer rows over several lines
+                        if len(pd.read_csv(csv_file, nrows=0).columns) > 16384:
+                            raise ValueError(
+                                "CFAST supports a maximum of 16384 columns, use "
+                                "fewer devices or vents"
+                            )
                         df = pd.read_csv(csv_file, **read_args)  # type: ignore[call-overload]
                         dataframes[suffix] = df
                     except pd.errors.EmptyDataError:
@@ -1289,10 +1313,12 @@ class CFASTModel:
         """
         Validate all component dependencies and CFAST compatibility constraints.
 
-        - Duplicate ``id`` within any component list (compartments, fires, devices,
+        - Duplicate ``id`` among all the components (compartments, fires, devices,
           wall/ceiling-floor/mechanical vents, material properties).
         - ``id`` longer than 50 characters, or 37 for a compartment with leaks
           (materials are not checked).
+        - ``material_id`` of a target longer than 16 characters.
+        - Compartment named ``"Outside"`` or ``"OUTSIDE"``.
         - More than 100 compartments (hard CFAST limit).
         - ``comp_id`` of a fire, device, vent, surface connection, or visualization
           referencing an undefined compartment (``"OUTSIDE"`` is accepted as second
@@ -1318,7 +1344,7 @@ class CFASTModel:
                 f"CFAST needs a minimum of 1 and supports a maximum of 100 compartments, got {len(self.compartments)}."
             )
 
-        # Duplicate IDs within each component type
+        # Duplicate IDs, CFAST compares all the component types together
         check_lists: list[tuple[str, list[Any]]] = [
             ("compartments", self.compartments),
             ("fires", self.fires),
@@ -1328,12 +1354,15 @@ class CFASTModel:
             ("mechanical_vents", self.mechanical_vents),
             ("material_properties", self.material_properties),
         ]
+        seen: dict[str, str] = {}
         for label, items in check_lists:
-            seen: set[str] = set()
             for item in items:
                 if item.id in seen:
-                    raise ValueError(f"Duplicate id '{item.id}' found in {label}.")
-                seen.add(item.id)
+                    raise ValueError(
+                        f"Duplicate id '{item.id}' found in {label}, already used in "
+                        f"{seen[item.id]}. Each component needs its own id."
+                    )
+                seen[item.id] = label
 
         # CFAST cuts the names in the CSV headers at 50 bytes, then skips their values,
         # which shifts the next columns.
@@ -1357,6 +1386,14 @@ class CFASTModel:
         comp_ids = {c.id for c in self.compartments}
         material_ids = {m.id for m in self.material_properties}
         device_ids = {d.id for d in self.devices}
+
+        # "Outside" shifts the columns of the results, and vents to "OUTSIDE" go to
+        # the exterior, not to the compartment
+        if comp_ids & {"Outside", "OUTSIDE"}:
+            raise ValueError(
+                "A compartment cannot be named 'Outside' or 'OUTSIDE': CFAST uses "
+                "these names for the exterior. Use another id."
+            )
 
         # comp_id of Fire/Device must exist in compartments
         for fire in self.fires:
@@ -1435,6 +1472,12 @@ class CFASTModel:
             if m_id not in {None, "DEFAULT"} and m_id not in material_ids:
                 raise ValueError(
                     f"Device '{device.id}': material_id='{m_id}' does not match any defined material."
+                )
+            if device.type in {"PLATE", "CYLINDER"} and len(str(m_id).encode()) > 16:
+                raise ValueError(
+                    f"Device '{device.id}': material_id='{m_id}' is too long for a "
+                    "target: the maximum is 16 characters (an accented letter counts "
+                    "for 2). CFAST would not find the material, or use another one."
                 )
             if (
                 m_id is not None

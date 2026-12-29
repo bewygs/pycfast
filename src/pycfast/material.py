@@ -26,8 +26,9 @@ class Material(CFASTComponent):
     Parameters
     ----------
     id : str
-        A unique identifier for the material, up to 64 characters. It is used in
-        other CFAST inputs to identify the particular material referenced.
+        A unique identifier for the material, up to 64 characters, or 16 if a target
+        uses it. It is used in other CFAST inputs to identify the particular material
+        referenced.
     material : str
         A descriptive name for the material.
     conductivity : float
