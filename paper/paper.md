@@ -145,7 +145,7 @@ Below is an example of a CFAST input file from the CFAST verification suite:
 &TAIL /
 \end{lstlisting}
 
-Validation is enforced at two levels. At the component level, each object validates its fields on every attribute assignment, for example a `Fire` with a negative heat of combustion or a `Compartment` with a zero width raises an error immediately. At the model level, `CFASTModel` checks component dependencies, for example materials referenced in compartment surfaces or devices must exist in the model, fire placements must reference valid compartments, and so on. This two-stage approach ensures that invalid configurations are caught early, before any simulation is run.
+Validation is enforced at two levels. At the component level, each object validates its fields whenever a component is created or modified, for example a `Fire` with a negative heat of combustion or a `Compartment` with a zero width raises an error immediately. At the model level, `CFASTModel` checks component dependencies, for example materials referenced in compartment surfaces or devices must exist in the model, fire placements must reference valid compartments, and so on. This two-stage approach ensures that invalid configurations are caught early, before any simulation is run.
 
 The `CFASTModel` class is designed to make it easy to update and iterate over simulation configurations. Methods `add()` and `update_*_params()` return a new model instance rather than mutating the existing one, so users can safely update parameters or add components inside a loop to generate large batches of scenarios.
 

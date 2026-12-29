@@ -383,7 +383,7 @@ class TestCFASTParser:
             ]
         ]
 
-    # can be removed with SurfaceConnection in PyCFAST 0.4.0
+    # can be removed with SurfaceConnection in PyCFAST 0.5.0
     def test_parse_file_keeps_conn_blocks(self, tmp_path: Path) -> None:
         """Test that &CONN blocks are parsed and written back on save."""
         input_file = tmp_path / "conn.in"

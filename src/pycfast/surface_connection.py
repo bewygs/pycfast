@@ -37,7 +37,7 @@ class SurfaceConnection(CFASTComponent):
 
     .. deprecated:: 0.3.0
         ``SurfaceConnection`` will be removed after the CFAST 8 release with PyCFAST
-        0.4.0 because CFAST 8 ignores the ``&CONN`` namelist.
+        0.5.0 because CFAST 8 ignores the ``&CONN`` namelist.
 
     The Surface Connections functionality allows the user to define heat transfer
     between compartments in a simulation. Energy can be transferred from compartment
@@ -153,7 +153,7 @@ class SurfaceConnection(CFASTComponent):
         fraction: float | None = None,
     ):
         warnings.warn(
-            "SurfaceConnection is deprecated and will be removed in PyCFAST 0.4.0: "
+            "SurfaceConnection is deprecated and will be removed in PyCFAST 0.5.0: "
             "CFAST 8 ignores the &CONN namelist.",
             FutureWarning,
             stacklevel=_user_stacklevel(),

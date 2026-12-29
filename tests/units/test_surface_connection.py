@@ -15,7 +15,7 @@ class TestSurfaceConnection:
 
     def test_init_emits_deprecation_warning(self) -> None:
         """Test the FutureWarning and that it points at the caller's code."""
-        with pytest.warns(FutureWarning, match="removed in PyCFAST 0.4.0") as record:
+        with pytest.warns(FutureWarning, match="removed in PyCFAST 0.5.0") as record:
             SurfaceConnection.wall_connection("ROOM1", "ROOM2", 0.5)
         assert record[0].filename == __file__
 
