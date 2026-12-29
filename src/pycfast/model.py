@@ -15,9 +15,9 @@ import re
 import shutil
 import subprocess
 import warnings
-from collections.abc import Generator
+from collections.abc import Generator, Iterator
 from pathlib import Path
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 import pandas as pd
 
@@ -62,6 +62,18 @@ _COMPONENT_SPECS: dict[str, tuple[type, str, str, tuple[str, ...]]] = {
     "visualization": (Visualization,    "visualizations",      "Visualization",      ()),
 }
 # fmt: on
+
+# Attributes of CFASTModel that hold a list
+_LIST_ATTRS = {model_attr for _, model_attr, _, _ in _COMPONENT_SPECS.values()}
+_LIST_ATTRS.add("extra_arguments")
+
+
+def _absolute_path(path: str) -> str:
+    """Return the absolute path, simplified if it still leads to the same place."""
+    simplified = os.path.abspath(path)
+    if os.path.realpath(simplified) != os.path.realpath(path):
+        return str(Path(path).absolute())
+    return simplified
 
 
 def _resolve_cfast_exe(cfast_exe: str | None = None) -> str:
@@ -251,6 +263,15 @@ class CFASTModel:
         self._written_content: str | None = None
 
         self._validate_dependencies()
+
+    if not TYPE_CHECKING:  # type checkers would accept any attribute name
+
+        def __setattr__(self, name: str, value: Any) -> None:
+            """Set an attribute, with a list instead of None or a generator."""
+            # The lists are read several times, a generator only once
+            if name in _LIST_ATTRS and (value is None or isinstance(value, Iterator)):
+                value = list(value or [])
+            super().__setattr__(name, value)
 
     @property
     def file_name(self) -> str:
@@ -466,162 +487,159 @@ class CFASTModel:
         np.float64(345.3)
 
         """
+        # Other threads can run the same model, so self.file_name must not change
+        model = copy.copy(self)
         if file_name is not None:
-            original_file_name = self.file_name
-            self.file_name = file_name
+            model.file_name = file_name
+
+        # CFAST 7 looks for options in the whole command line, including the
+        # file name, up to the first space or comma. Only the options that
+        # change the CSV files are checked: -I (initialization only),
+        # -O (choice of the CSV files) and -V (validation output).
+        # Can be removed once CFAST 7 is no longer supported: CFAST 8 has no
+        # command-line options (https://github.com/firemodels/cfast/pull/2521).
+        input_name = Path(model.file_name).name
+        option = re.match(r"[^ ,]*(-[iov])", input_name, re.IGNORECASE)
+        if option:
+            warnings.warn(
+                f"CFAST 7 reads '{option[1]}' in the file name '{input_name}' "
+                "as a command-line option, so results can be missing or "
+                "different. Use '_' instead of '-' in the file name.",
+                RuntimeWarning,
+                stacklevel=2,
+            )
+        # -F (full output) and -C (compact output) together stop CFAST. It also
+        # fails, or never ends, when dashes split the name in more than 8 parts.
+        read_part = re.split("[ ,]", input_name)[0].lower()
+        if ("-f" in read_part and "-c" in read_part) or read_part.count("-") > 7:
+            raise ValueError(
+                f"CFAST 7 cannot run the file name '{input_name}': it reads '-' as "
+                "the start of a command-line option, and fails with both '-f' and "
+                "'-c' or with more than 7 dashes. Use '_' instead of '-' in the "
+                "file name."
+            )
+        if len(Path(model.file_name).stem.encode()) > 64:
+            raise ValueError(
+                f"The file name '{input_name}' is too long: CFAST 7 only reads 64 "
+                "characters before '.in' (an accented letter counts for 2)."
+            )
+
+        input_file_path = model._write_input()
+        self._written_content = model._written_content
+        # Absolute, because CFAST does not run in the current directory (see below)
+        abs_cfast_exe = _absolute_path(_resolve_cfast_exe(self.cfast_exe))
+        # CFAST 7 also looks for options in directory names: with the full path
+        # "/home/me/my-outputs/case.in", it reads "-o" and most CSV files are
+        # missing. So it runs in the directory of the input file and only gets
+        # the file name.
+        cwd = os.path.dirname(input_file_path)
+
+        # Remove outputs left by a previous run with the same file_name,
+        # so they are never read as the results of this run.
+        base_name = str(Path(model.file_name).with_suffix(""))
+        stale_suffixes = (
+            *(f"_{suffix}.csv" for suffix in CSV_READ_CONFIGS),
+            *(".log", ".out", ".smv", ".plt", ".sinfo", ".status"),
+        )
+        for stale_suffix in stale_suffixes:
+            Path(base_name + stale_suffix).unlink(missing_ok=True)
 
         try:
-            # CFAST 7 looks for options in the whole command line, including the
-            # file name, up to the first space or comma. Only the options that
-            # change the CSV files are checked: -I (initialization only),
-            # -O (choice of the CSV files) and -V (validation output).
-            # Can be removed once CFAST 7 is no longer supported: CFAST 8 has no
-            # command-line options (https://github.com/firemodels/cfast/pull/2521).
-            input_name = Path(self.file_name).name
-            option = re.match(r"[^ ,]*(-[iov])", input_name, re.IGNORECASE)
-            if option:
+            result = subprocess.run(
+                [
+                    abs_cfast_exe,
+                    # CFAST 8 no longer appends ".in" at the end of the input file name
+                    Path(input_file_path).name,
+                    *self.extra_arguments,
+                ],
+                check=True,
+                capture_output=True,
+                text=True,
+                # CFAST can cut a line in the middle of a non-ASCII character
+                errors="replace",
+                cwd=str(cwd),
+                timeout=timeout,
+            )
+            if verbose:
+                logger.debug("CFAST stdout:\n%s", result.stdout)
+                logger.debug("CFAST stderr:\n%s", result.stderr)
+            # CFAST can also exit with code 0 when it stops early. With the
+            # -V option, its exit message is only written in the log.
+            output = f"{result.stdout}\n{result.stderr}\n"
+            with contextlib.suppress(OSError):
+                output += model._get_log()
+            if "Normal exit from CFAST" not in output:
                 warnings.warn(
-                    f"CFAST 7 reads '{option[1]}' in the file name '{input_name}' "
-                    "as a command-line option, so results can be missing or "
-                    "different. Use '_' instead of '-' in the file name.",
+                    f"CFAST did not report a normal exit for '{model.file_name}', "
+                    f"so results can be truncated.{_get_stop_reason(output)}",
                     RuntimeWarning,
                     stacklevel=2,
                 )
-            # -F (full output) and -C (compact output) together stop CFAST. It also
-            # fails, or never ends, when dashes split the name in more than 8 parts.
-            read_part = re.split("[ ,]", input_name)[0].lower()
-            if ("-f" in read_part and "-c" in read_part) or read_part.count("-") > 7:
-                raise ValueError(
-                    f"CFAST 7 cannot run the file name '{input_name}': it reads '-' as "
-                    "the start of a command-line option, and fails with both '-f' and "
-                    "'-c' or with more than 7 dashes. Use '_' instead of '-' in the "
-                    "file name."
-                )
-            if len(Path(self.file_name).stem.encode()) > 64:
-                raise ValueError(
-                    f"The file name '{input_name}' is too long: CFAST 7 only reads 64 "
-                    "characters before '.in' (an accented letter counts for 2)."
-                )
-
-            input_file_path = self._write_input()
-            # Absolute, because CFAST does not run in the current directory (see below)
-            abs_cfast_exe = os.path.abspath(_resolve_cfast_exe(self.cfast_exe))
-            # CFAST 7 also reads options in directory names, such as "-o" in
-            # "pytest-of-user" (only "_zone.csv" is written), so it runs in the
-            # directory of the input file and only gets the file name
-            cwd = os.path.dirname(input_file_path)
-
-            # Remove outputs left by a previous run with the same file_name,
-            # so they are never read as the results of this run.
-            base_name = str(Path(self.file_name).with_suffix(""))
-            stale_suffixes = (
-                *(f"_{suffix}.csv" for suffix in CSV_READ_CONFIGS),
-                *(".log", ".out", ".smv", ".plt", ".sinfo", ".status"),
-            )
-            for stale_suffix in stale_suffixes:
-                Path(base_name + stale_suffix).unlink(missing_ok=True)
-
+        except subprocess.CalledProcessError as e:
+            error_msg = f"CFAST execution failed with return code {e.returncode}"
+            # CFAST may exit before creating its log file
             try:
-                result = subprocess.run(
-                    [
-                        abs_cfast_exe,
-                        # CFAST 8 no longer appends ".in" at the end of the input file name
-                        Path(input_file_path).name,
-                        *self.extra_arguments,
-                    ],
-                    check=True,
-                    capture_output=True,
-                    text=True,
-                    # CFAST can cut a line in the middle of a non-ASCII character
-                    errors="replace",
-                    cwd=str(cwd),
-                    timeout=timeout,
-                )
-                if verbose:
-                    logger.debug("CFAST stdout:\n%s", result.stdout)
-                    logger.debug("CFAST stderr:\n%s", result.stderr)
-                # CFAST can also exit with code 0 when it stops early. With the
-                # -V option, its exit message is only written in the log.
-                output = f"{result.stdout}\n{result.stderr}\n"
-                with contextlib.suppress(OSError):
-                    output += self._get_log()
-                if "Normal exit from CFAST" not in output:
+                log_content = model._get_log()
+            except OSError:
+                log_content = ""
+            if log_content:
+                error_msg += f"\n\nCFAST log output:\n{log_content}"
+            if e.stderr:
+                error_msg += f"\n\nCFAST stderr:\n{e.stderr}"
+            raise _CFASTRunError(
+                e.returncode, e.cmd, output=e.stdout, stderr=error_msg
+            ) from e
+
+        except subprocess.TimeoutExpired:
+            warnings.warn(
+                f"CFAST execution of '{model.file_name}' exceeded timeout of {timeout} seconds. Attempting to read available output files.",
+                RuntimeWarning,
+                stacklevel=2,
+            )
+        dataframes = {}
+
+        optional_csvs = {"diagnostics"}
+        # CFAST only writes _zone.csv when the Smokeview output is enabled
+        if self.simulation_environment.smokeview == 0:
+            optional_csvs.add("zone")
+        for suffix, read_params in CSV_READ_CONFIGS.items():
+            csv_file = base_name + "_" + suffix + ".csv"
+            if os.path.exists(csv_file):
+                try:
+                    read_args = {k: v for k, v in read_params.items() if v is not None}
+                    # CFAST splits longer rows over several lines
+                    if len(pd.read_csv(csv_file, nrows=0).columns) > 16384:
+                        raise ValueError(
+                            "CFAST supports a maximum of 16384 columns, use "
+                            "fewer devices or vents"
+                        )
+                    df = pd.read_csv(csv_file, **read_args)  # type: ignore[call-overload]
+                    dataframes[suffix] = df
+                except pd.errors.EmptyDataError:
                     warnings.warn(
-                        f"CFAST did not report a normal exit for '{self.file_name}', "
-                        f"so results can be truncated.{_get_stop_reason(output)}",
+                        f"Output CSV is empty: {csv_file}",
                         RuntimeWarning,
                         stacklevel=2,
                     )
-            except subprocess.CalledProcessError as e:
-                error_msg = f"CFAST execution failed with return code {e.returncode}"
-                # CFAST may exit before creating its log file
-                try:
-                    log_content = self._get_log()
-                except OSError:
-                    log_content = ""
-                if log_content:
-                    error_msg += f"\n\nCFAST log output:\n{log_content}"
-                if e.stderr:
-                    error_msg += f"\n\nCFAST stderr:\n{e.stderr}"
-                raise _CFASTRunError(
-                    e.returncode, e.cmd, output=e.stdout, stderr=error_msg
-                ) from e
-
-            except subprocess.TimeoutExpired:
-                warnings.warn(
-                    f"CFAST execution of '{self.file_name}' exceeded timeout of {timeout} seconds. Attempting to read available output files.",
-                    RuntimeWarning,
-                    stacklevel=2,
-                )
-            dataframes = {}
-
-            optional_csvs = {"diagnostics"}
-            # CFAST only writes _zone.csv when the Smokeview output is enabled
-            if self.simulation_environment.smokeview == 0:
-                optional_csvs.add("zone")
-            for suffix, read_params in CSV_READ_CONFIGS.items():
-                csv_file = base_name + "_" + suffix + ".csv"
-                if os.path.exists(csv_file):
-                    try:
-                        read_args = {
-                            k: v for k, v in read_params.items() if v is not None
-                        }
-                        # CFAST splits longer rows over several lines
-                        if len(pd.read_csv(csv_file, nrows=0).columns) > 16384:
-                            raise ValueError(
-                                "CFAST supports a maximum of 16384 columns, use "
-                                "fewer devices or vents"
-                            )
-                        df = pd.read_csv(csv_file, **read_args)  # type: ignore[call-overload]
-                        dataframes[suffix] = df
-                    except pd.errors.EmptyDataError:
-                        warnings.warn(
-                            f"Output CSV is empty: {csv_file}",
-                            RuntimeWarning,
-                            stacklevel=2,
-                        )
-                        dataframes[suffix] = pd.DataFrame()
-                        continue
-                    except Exception as e:
-                        warnings.warn(
-                            f"Failed to read CSV file: {csv_file}. Error: {e}",
-                            RuntimeWarning,
-                            stacklevel=2,
-                        )
-                        dataframes[suffix] = None
-                else:
-                    if suffix not in optional_csvs:
-                        warnings.warn(
-                            f"Expected output CSV file not found: {csv_file}",
-                            RuntimeWarning,
-                            stacklevel=2,
-                        )
+                    dataframes[suffix] = pd.DataFrame()
+                    continue
+                except Exception as e:
+                    warnings.warn(
+                        f"Failed to read CSV file: {csv_file}. Error: {e}",
+                        RuntimeWarning,
+                        stacklevel=2,
+                    )
                     dataframes[suffix] = None
+            else:
+                if suffix not in optional_csvs:
+                    warnings.warn(
+                        f"Expected output CSV file not found: {csv_file}",
+                        RuntimeWarning,
+                        stacklevel=2,
+                    )
+                dataframes[suffix] = None
 
-            return dataframes
-        finally:
-            if file_name is not None:
-                self.file_name = original_file_name
+        return dataframes
 
     def update_fire_params(
         self,
@@ -1134,16 +1152,14 @@ class CFASTModel:
         >>> # Save backup without changing model's file_name
         >>> backup_path = model.save(file_name="backup/model_v1.in")  # doctest: +SKIP
         """
+        # Same as in run()
+        model = copy.copy(self)
         if file_name is not None:
-            original_file_name = self.file_name
-            self.file_name = file_name
+            model.file_name = file_name
 
-        try:
-            abs_input_file_path = self._write_input()
-            return abs_input_file_path
-        finally:
-            if file_name is not None:
-                self.file_name = original_file_name
+        abs_input_file_path = model._write_input()
+        self._written_content = model._written_content
+        return abs_input_file_path
 
     def summary(self) -> None:
         """
@@ -1270,7 +1286,7 @@ class CFASTModel:
         """
         # The lists of components can change after the model is created
         self._validate_dependencies()
-        abs_input_file_path = os.path.abspath(self.file_name)
+        abs_input_file_path = _absolute_path(self.file_name)
         content_parts = []
 
         try:
