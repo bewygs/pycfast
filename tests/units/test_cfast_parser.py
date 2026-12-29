@@ -1507,6 +1507,39 @@ class TestNamelistRecords:
                 tmp_path, self.fire + self.chem + "&TABL ID='WOOD' LABELS='TIME' /\n"
             )
 
+    def test_equal_times_keep_both_rows_in_order(self, tmp_path):
+        records = (
+            self.fire
+            + self.chem
+            + self.table
+            + "&TABL ID='WOOD' DATA=20,4 /\n&TABL ID='WOOD' DATA=30,0 /\n"
+        )
+        with pytest.warns(UserWarning, match="repeated TIME"):
+            model = self.parse(tmp_path, records)
+        # An unrelated edit also revalidates the imported definition.
+        model.fires[0].definition.carbon = 2
+        saved = model.save(str(tmp_path / "roundtrip.in"))
+        with pytest.warns(UserWarning, match="repeated TIME"):
+            fire = parse_cfast_file(saved).fires[0]
+        assert [row[:2] for row in fire.data_table] == [
+            [0, 1],
+            [20, 123],
+            [20, 4],
+            [30, 0],
+        ]
+        with pytest.raises(ValueError, match="strictly"):
+            fire.data_table = [fire.data_table[0], fire.data_table[0]]
+        fire.definition.carbon = 3
+        assert len(fire.data_table) == 4
+
+    @pytest.mark.parametrize("time", ["10", "NaN", "Inf"])
+    def test_invalid_time_is_still_rejected(self, tmp_path, time):
+        records = (
+            self.fire + self.chem + self.table + f"&TABL ID='WOOD' DATA={time},4 /\n"
+        )
+        with pytest.raises(ValueError, match="TIME"):
+            self.parse(tmp_path, records)
+
     def test_blank_target_material(self, tmp_path):
         records = (
             "&DEVC ID='T1' COMP_ID='Room' LOCATION=1,1,1 TYPE='PLATE' "

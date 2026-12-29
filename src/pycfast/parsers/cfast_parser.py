@@ -401,8 +401,17 @@ class CFASTParser:
                 definitions[fire_id] = FireDefinition(
                     fire_id=fire_id,
                     data_table=self._remap_data_rows(fire_id, rows),
+                    _from_namelist=True,
                     **self._fire_chem[fire_id],
                 )
+                table = definitions[fire_id].data_table
+                if len({row[0] for row in table}) < len(table):
+                    warnings.warn(
+                        f"Fire '{fire_id}' has repeated TIME values. All rows are "
+                        "preserved in input order. Check the curve before interpolation.",
+                        UserWarning,
+                        stacklevel=3,
+                    )
             return definitions[fire_id]
 
         for instance in self._pending_fires:

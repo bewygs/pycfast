@@ -7,6 +7,7 @@ heat release rate, and the Fire class for adding a fire to a compartment.
 
 from __future__ import annotations
 
+import math
 import warnings
 from typing import Any
 
@@ -173,6 +174,8 @@ class FireDefinition(CFASTComponent):
         | np.ndarray
         | pd.DataFrame
         | None = None,
+        *,
+        _from_namelist: bool = False,
     ):
         self.fire_id = fire_id
         self.carbon = carbon
@@ -185,6 +188,9 @@ class FireDefinition(CFASTComponent):
         if data_table is None:
             data_table = self.DEFAULT_DATA_TABLE
         self._data_table = self._process_data_table(data_table)
+        # Imported curves may have two values at a step. Keep both until the
+        # table is replaced, without relaxing validation of new tables.
+        self._allow_equal_times = _from_namelist
 
         self._validate()
         self._initialized = True
@@ -197,7 +203,8 @@ class FireDefinition(CFASTComponent):
         ValueError
             If ``heat_of_combustion`` is not positive, an atomic count is negative,
             the data table has more points than CFAST can read, or the ``TIME``
-            column is not strictly increasing.
+            column is non-finite or out of order. Only imported tables may
+            contain equal times.
 
         Warns
         -----
@@ -246,12 +253,22 @@ class FireDefinition(CFASTComponent):
 
         if self._data_table:
             time_values = [row[0] for row in self._data_table]
+            if not all(math.isfinite(t) for t in time_values):
+                raise ValueError(
+                    f"FireDefinition '{self.fire_id}': TIME values must be finite."
+                )
             if any(
-                t1 >= t2 for t1, t2 in zip(time_values, time_values[1:], strict=False)
+                t1 > t2 or (t1 == t2 and not self._allow_equal_times)
+                for t1, t2 in zip(time_values, time_values[1:], strict=False)
             ):
+                order = (
+                    "non-decreasing"
+                    if self._allow_equal_times
+                    else "strictly monotonically increasing"
+                )
                 raise ValueError(
                     f"FireDefinition '{self.fire_id}': TIME values in data_table must "
-                    f"be strictly monotonically increasing. Got: {time_values}"
+                    f"be {order}. Got: {time_values}"
                 )
 
     @property
@@ -267,9 +284,15 @@ class FireDefinition(CFASTComponent):
         | np.ndarray
         | pd.DataFrame,
     ) -> None:
+        previous, imported = self._data_table, self._allow_equal_times
         self._data_table = self._process_data_table(value)
+        self._allow_equal_times = False
         if self._initialized:
-            self._validate()
+            try:
+                self._validate()
+            except ValueError:
+                self._data_table, self._allow_equal_times = previous, imported
+                raise
 
     def __eq__(self, other: object) -> bool:
         """Two definitions are equal when their chemistry and data table match."""
