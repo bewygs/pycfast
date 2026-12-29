@@ -55,6 +55,40 @@ VENT_TYPE_CEILING = "CEILING"
 VENT_TYPE_MECHANICAL = "MECHANICAL"
 
 
+def _namelist_text(content: str) -> str:
+    """Keep namelist groups, skipping free text before and between them.
+
+    f90nml tokenizes headings too. An unmatched apostrophe there can swallow
+    the next group. Only look for boundaries here, leaving values to f90nml.
+    """
+    lines = []
+    in_group = False
+    quote = None
+    for line in content.removeprefix("\ufeff").splitlines():
+        for i, char in enumerate(line):
+            if quote:
+                # A doubled delimiter closes and immediately reopens the quote.
+                if char == quote:
+                    quote = None
+            elif char == "!":
+                break
+            elif char in "&$":
+                if in_group and line[i + 1 : i + 4].upper() == "END":
+                    in_group = False
+                    break
+                in_group = True
+            elif not in_group:
+                if not char.isspace():
+                    line = line[:i]
+                    break
+            elif char in "'\"":
+                quote = char
+            elif char == "/":
+                in_group = False
+        lines.append(line)
+    return "\n".join(lines)
+
+
 class _NamelistParams(dict[str, Any]):
     """Parameters of a namelist block that remember which keys were read."""
 
@@ -189,6 +223,7 @@ class CFASTParser:
                     f"Unknown encoding in {file_path}, save the file in UTF-8."
                 ) from e
 
+        content = _namelist_text(content)
         try:
             nml_data = f90nml.reads(content)
         except Exception as e:
@@ -358,12 +393,15 @@ class CFASTParser:
 
         def _definition_for(fire_id: str) -> FireDefinition:
             if fire_id not in definitions:
-                chem = self._fire_chem.get(fire_id, {})
-                rows = self._fire_data_rows.get(fire_id) or None
-                if rows is not None:
-                    rows = self._remap_data_rows(fire_id, rows)
+                if fire_id not in self._fire_chem:
+                    raise ValueError(f"Fire '{fire_id}' has no matching &CHEM block.")
+                rows = self._fire_data_rows.get(fire_id)
+                if not rows:
+                    raise ValueError(f"Fire '{fire_id}' has no matching &TABL data.")
                 definitions[fire_id] = FireDefinition(
-                    fire_id=fire_id, data_table=rows, **chem
+                    fire_id=fire_id,
+                    data_table=self._remap_data_rows(fire_id, rows),
+                    **self._fire_chem[fire_id],
                 )
             return definitions[fire_id]
 
@@ -465,6 +503,13 @@ class CFASTParser:
             If required parameter is missing or type conversion fails.
         """
         value = params.get(key, default)
+        # Fortran character comparisons ignore trailing blanks, including
+        # those in each entry of an array of compartment or material IDs.
+        if key == "ID" or key.endswith(("_ID", "_IDS")):
+            if isinstance(value, str):
+                value = value.rstrip(" ")
+            elif isinstance(value, list):
+                value = [v.rstrip(" ") if isinstance(v, str) else v for v in value]
         if required and value is None:
             raise ValueError(f"Missing required parameter: {key}")
         if param_type is list and isinstance(value, str | int | float):
@@ -878,7 +923,7 @@ class CFASTParser:
             labels = params["LABELS"]
             if isinstance(labels, str):
                 labels = [labels]
-            labels = [label.upper() for label in labels]
+            labels = [label.rstrip(" ").upper() for label in labels]
             if "TIME" not in labels:
                 raise ValueError(f"TABL '{fire_id}': LABELS must include 'TIME'.")
             self._fire_labels[fire_id] = labels
@@ -931,6 +976,9 @@ class CFASTParser:
                 },
             }
             device_params = self._extract_params(params, param_map)
+            # CFAST initialize_targets uses its built-in material for a blank ID.
+            if device_params["material_id"] == "":
+                device_params["material_id"] = "DEFAULT"
             # Used by a NIST verification file, CFAST reads it as meters
             if device_params["depth_units"] == "DISTANCE":
                 device_params["depth_units"] = "M"

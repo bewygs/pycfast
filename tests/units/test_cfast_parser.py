@@ -146,6 +146,8 @@ class TestCFASTParser:
                                &COMP ID = 'Room1', DEPTH = 5, HEIGHT = 3, WIDTH = 4, ORIGIN = 0, 0, 0 /
                                &FIRE ID = 'Fire1', COMP_ID = 'Room1', FIRE_ID = 'TestFire', LOCATION = 2.5, 2.5 /
                                &CHEM ID = 'TestFire' CARBON = 1 HYDROGEN = 4 OXYGEN = 0 NITROGEN = 0 CHLORINE = 0 HEAT_OF_COMBUSTION = 50000 RADIATIVE_FRACTION = 0.35 /
+                               &TABL ID = 'TestFire' LABELS = 'TIME', 'HRR' /
+                               &TABL ID = 'TestFire' DATA = 0, 100 /
                                &TAIL /"""
 
         with tempfile.NamedTemporaryFile(mode="w", suffix=".in", delete=False) as f:
@@ -166,6 +168,7 @@ class TestCFASTParser:
             assert fire.hydrogen == 4
             assert fire.oxygen == 0
             assert fire.heat_of_combustion == 50000
+            assert fire.data_table[0][:2] == [0, 100]
         finally:
             os.unlink(temp_file)
 
@@ -1434,6 +1437,94 @@ class TestParseCFASTFile:
             assert model.simulation_environment.time_simulation == 600
         finally:
             os.unlink(temp_file)
+
+
+class TestNamelistRecords:
+    """Records that used to disappear or silently acquire defaults (#311)."""
+
+    room = "&COMP ID='Room' DEPTH=5 HEIGHT=3 WIDTH=4 ORIGIN=0,0,0 /\n"
+    fire = "&FIRE ID='F1' COMP_ID='Room' FIRE_ID='WOOD' LOCATION=1,1 /\n"
+    chem = (
+        "&CHEM ID='WOOD' CARBON=1 HYDROGEN=4 HEAT_OF_COMBUSTION=50000 "
+        "RADIATIVE_FRACTION=0.35 /\n"
+    )
+    table = (
+        "&TABL ID='WOOD' LABELS='TIME','HRR' /\n"
+        "&TABL ID='WOOD' DATA=0,1 /\n"
+        "&TABL ID='WOOD' DATA=20,123 /\n"
+    )
+
+    def parse(self, tmp_path, records):
+        source = tmp_path / "case.in"
+        source.write_text(
+            "&HEAD VERSION=7700 TITLE='Room 1''s / test!' /\n"
+            "&TIME SIMULATION=100 /\n" + self.room + records + "&TAIL /\n"
+        )
+        return parse_cfast_file(source)
+
+    @pytest.mark.parametrize("heading", ["Room 1's door", "---- Vents ----"])
+    def test_text_between_groups(self, tmp_path, heading):
+        records = (
+            f"{heading}\n"
+            "&FIRE ID='F/1' COMP_ID='Room' ! / in a comment\n"
+            " FIRE_ID='WOOD' LOCATION=1,1 /\n"
+            f"{heading}\n" + self.chem + self.table
+        )
+        model = self.parse(tmp_path, records)
+        assert model.simulation_environment.title == "Room 1's / test!"
+        assert model.fires[0].id == "F/1"
+        assert model.fires[0].data_table[1][:2] == [20, 123]
+
+    def test_padded_ids_and_labels(self, tmp_path):
+        records = (
+            self.fire.replace("'WOOD'", "'WOOD '").replace("'Room'", "'Room  '")
+            + self.chem.replace("'WOOD'", "'WOOD  '")
+            + self.table.replace("'HRR'", "'HRR '")
+        )
+        fire = self.parse(tmp_path, records).fires[0]
+        assert fire.fire_id == "WOOD"
+        assert fire.data_table[1][:2] == [20, 123]
+
+    def test_padded_compartment_pair(self, tmp_path):
+        records = (
+            "&VENT TYPE='WALL' ID='V' COMP_IDS='Room  ','OUTSIDE ' "
+            "BOTTOM=0 HEIGHT=2 WIDTH=1 FACE='FRONT' /\n"
+        )
+        assert list(self.parse(tmp_path, records).wall_vents[0].comps_ids) == [
+            "Room",
+            "OUTSIDE",
+        ]
+
+    @pytest.mark.parametrize("missing", ["CHEM", "TABL"])
+    def test_incomplete_definition(self, tmp_path, missing):
+        records = self.fire + (self.table if missing == "CHEM" else self.chem)
+        with pytest.raises(ValueError, match=rf"WOOD.*&{missing}"):
+            self.parse(tmp_path, records)
+
+    def test_table_header_without_data(self, tmp_path):
+        with pytest.raises(ValueError, match="WOOD.*&TABL"):
+            self.parse(
+                tmp_path, self.fire + self.chem + "&TABL ID='WOOD' LABELS='TIME' /\n"
+            )
+
+    def test_blank_target_material(self, tmp_path):
+        records = (
+            "&DEVC ID='T1' COMP_ID='Room' LOCATION=1,1,1 TYPE='PLATE' "
+            "MATL_ID='' NORMAL=0,0,1 /\n"
+        )
+        model = self.parse(tmp_path, records)
+        assert model.devices[0].material_id == "DEFAULT"
+        saved = model.save(str(tmp_path / "roundtrip.in"))
+        assert parse_cfast_file(saved).devices[0].material_id == "DEFAULT"
+
+    def test_blank_material_keeps_explicit_thickness_check(self, tmp_path):
+        records = (
+            "&DEVC ID='T1' COMP_ID='Room' LOCATION=1,1,1 TYPE='PLATE' "
+            "MATL_ID='' NORMAL=0,0,1 THICKNESS=0.02 "
+            "DEPTH_UNITS='M' TEMPERATURE_DEPTH=0.03 /\n"
+        )
+        with pytest.raises(ValueError, match="must not exceed"):
+            self.parse(tmp_path, records)
 
 
 class TestSharedFireDefinitionRegression:

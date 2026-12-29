@@ -1427,21 +1427,28 @@ class CFASTModel:
         # material_id of Device/Compartment must exist in material_properties
         for device in self.devices:
             m_id = getattr(device, "material_id", None)
-            if m_id is not None and m_id not in material_ids:
+            target = device.type in {"PLATE", "CYLINDER"}
+            if (
+                m_id is not None
+                and m_id not in material_ids
+                and not (target and m_id == "DEFAULT")
+            ):
                 raise ValueError(
                     f"Device '{device.id}': material_id='{m_id}' does not match any defined material."
                 )
             if (
                 m_id is not None
-                and m_id in material_map
-                and device.type in {"PLATE", "CYLINDER"}
+                and target
                 and getattr(device, "depth_units", None) == "M"
                 and device.temperature_depth is not None
             ):
                 if device.thickness:
                     thickness = device.thickness
-                else:
+                elif m_id in material_map:
                     thickness = material_map[m_id].thickness
+                else:
+                    # CFAST supplies the thickness of the built-in DEFAULT.
+                    continue
                 if device.temperature_depth > thickness:
                     raise ValueError(
                         f"Device '{device.id}': temperature_depth={device.temperature_depth} m must not exceed "
