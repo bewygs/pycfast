@@ -277,7 +277,7 @@ class WallVent(CFASTComponent):
 
     def __str__(self) -> str:
         """Return a user-friendly string representation of the WallVent."""
-        connection = f"{self.comps_ids[0]} ↔ {self.comps_ids[1]}"
+        connection = f"{self.comps_ids[0]} <-> {self.comps_ids[1]}"
         size_info = f"{self.width}x{self.height} m"
         position_info = f"bottom: {self.bottom} m"
 

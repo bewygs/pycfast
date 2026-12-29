@@ -147,8 +147,8 @@ class Material(CFASTComponent):
         """Return a user-friendly string representation of the Material."""
         return (
             f"Material '{self.id}' ({self.material}): "
-            f"k={self.conductivity}, ρ={self.density}, c={self.specific_heat}, "
-            f"t={self.thickness}, ε={self.emissivity}"
+            f"k={self.conductivity}, rho={self.density}, c={self.specific_heat}, "
+            f"t={self.thickness}, eps={self.emissivity}"
         )
 
     def to_input_string(self) -> str:

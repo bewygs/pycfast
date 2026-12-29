@@ -281,7 +281,7 @@ class CeilingFloorVent(CFASTComponent):
 
     def __str__(self) -> str:
         """Return a user-friendly string representation of the CeilingFloorVent."""
-        connection = f"{self.comps_ids[0]} ↕ {self.comps_ids[1]}"
+        connection = f"{self.comps_ids[0]} <-> {self.comps_ids[1]}"
         area_info = f"area: {self.area} m²"
         shape_info = f"shape: {self.shape}"
 

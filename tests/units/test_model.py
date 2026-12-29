@@ -529,6 +529,7 @@ class TestCFASTModel:
         messages = [str(w.message) for w in record if "normal exit" in str(w.message)]
         assert len(messages) == (expected is not None)
         if expected:
+            assert model.file_name in messages[0]
             assert messages[0].endswith(expected)
 
     @pytest.mark.usefixtures("cfast_on_path")
@@ -543,6 +544,26 @@ class TestCFASTModel:
             model.run()
 
         assert mock_subprocess.call_args.args[0][1] == "test.in"
+
+    @pytest.mark.filterwarnings("ignore::RuntimeWarning")
+    @pytest.mark.parametrize("cfast_exe", ["cfast.exe", None], ids=["argument", "env"])
+    @patch("subprocess.run")
+    def test_run_relative_cfast_exe(
+        self, mock_subprocess, cfast_exe, tmp_path, monkeypatch
+    ):
+        """CFAST runs in another directory, so a relative path must become absolute."""
+        exe = tmp_path / "bin" / "cfast.exe"
+        exe.parent.mkdir()
+        exe.touch(mode=0o755)
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setenv("PATH", "bin")
+        monkeypatch.setenv("CFAST", "cfast.exe")
+        model = self.create_minimal_model()
+        model.cfast_exe = cfast_exe
+
+        model.run()
+
+        assert mock_subprocess.call_args.args[0][0] == str(exe)
 
     @pytest.mark.usefixtures("cfast_on_path")
     @patch("subprocess.run")
@@ -706,6 +727,7 @@ class TestCFASTModel:
             results = model.run(timeout=0.001)
 
         assert "exceeded timeout" in str(record[0].message)
+        assert model.file_name in str(record[0].message)
         assert all(df is None for df in results.values())
         assert not any(file.exists() for file in stale)
         assert all(file.exists() for file in kept)
@@ -1016,6 +1038,19 @@ class TestCFASTModel:
         ):
             model.view_cfast_input_file()
 
+    def test_view_cfast_input_file_raises_after_update(self, tmp_path):
+        """A changed model must not show the input file of the original model."""
+        model = self.create_minimal_model()
+        model.save(file_name=str(tmp_path / "test.in"))
+
+        for new_model in (
+            model.update_simulation_params(title="New"),
+            model.update_compartment_params("ROOM1", width=5.0),
+            model.add(Compartment(id="ROOM2")),
+        ):
+            with pytest.raises(RuntimeError, match="has not been generated yet"):
+                new_model.view_cfast_input_file()
+
     def test_view_cfast_input_file_after_save_with_alternate_filename(self):
         """Test view_cfast_input_file reflects content after save(file_name=...) call."""
         model = self.create_minimal_model()
@@ -1027,6 +1062,21 @@ class TestCFASTModel:
             with open(alternate, encoding="utf-8") as f:
                 assert model._written_content == f.read()
             assert model.file_name == os.path.join(temp_dir, "original.in")
+
+    @pytest.mark.filterwarnings("ignore::RuntimeWarning")
+    @pytest.mark.usefixtures("cfast_on_path")
+    @patch("subprocess.run")
+    def test_view_cfast_input_file_after_run_with_alternate_filename(
+        self, mock_subprocess, tmp_path, capsys
+    ):
+        """The file written by run(file_name=...) is shown, not an earlier one."""
+        alternate = tmp_path / "alternate.in"
+        model = self.create_minimal_model()
+
+        model.run(file_name=str(alternate))
+        model.view_cfast_input_file(pretty_print=False)
+
+        assert capsys.readouterr().out == alternate.read_text(encoding="utf-8") + "\n"
 
     def test_repr(self):
         """Test __repr__ method."""
@@ -1053,6 +1103,8 @@ class TestCFASTModel:
         assert "Wall Vents (1):" in str_repr
         assert "Device (1):" in str_repr
         assert "Material Properties (1):" in str_repr
+        # Encoding of "python script.py > out.txt" on Windows
+        str_repr.encode("cp1252")
 
     # Note: __len__, __bool__, __eq__, __hash__, __contains__ methods not implemented in current version
     # These tests are removed to match actual implementation

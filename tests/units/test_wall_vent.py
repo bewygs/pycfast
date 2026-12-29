@@ -441,7 +441,7 @@ class TestWallVent:
 
         str_repr = str(vent)
         assert "Wall Vent 'WINDOW_01'" in str_repr
-        assert "BEDROOM ↔ OUTSIDE" in str_repr
+        assert "BEDROOM <-> OUTSIDE" in str_repr
         assert "1.5x1.2 m" in str_repr
         assert "bottom: 1.0 m" in str_repr
 

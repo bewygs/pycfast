@@ -1011,7 +1011,7 @@ class Fire(CFASTComponent):
             else:
                 details.append(f"duration: {duration:.0f}s")
 
-        details.append(f"χr: {self.radiative_fraction}")
+        details.append(f"radiative fraction: {self.radiative_fraction}")
 
         details_str = f" ({', '.join(details)})" if details else ""
 

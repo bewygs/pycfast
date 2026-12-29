@@ -89,16 +89,18 @@ def _resolve_cfast_exe(cfast_exe: str | None = None) -> str:
         If CFAST executable can't be found.
     """
     if cfast_exe:
-        if shutil.which(cfast_exe):
-            return cfast_exe
+        found_exe = shutil.which(cfast_exe)
+        if found_exe:
+            return found_exe
         raise FileNotFoundError(
             f"CFAST executable not found or not executable: {cfast_exe!r}"
         )
 
     env_exe = os.getenv("CFAST")
     if env_exe:
-        if shutil.which(env_exe):
-            return env_exe
+        found_exe = shutil.which(env_exe)
+        if found_exe:
+            return found_exe
         raise FileNotFoundError(
             f"CFAST executable from $CFAST env var not found or not executable: {env_exe!r}"
         )
@@ -460,7 +462,6 @@ class CFASTModel:
         """
         if file_name is not None:
             original_file_name = self.file_name
-            original_written_content = self._written_content
             self.file_name = file_name
 
         try:
@@ -482,7 +483,8 @@ class CFASTModel:
                 )
 
             input_file_path = self._write_input()
-            cfast_exe = _resolve_cfast_exe(self.cfast_exe)
+            # Absolute, because CFAST does not run in the current directory (see below)
+            abs_cfast_exe = os.path.abspath(_resolve_cfast_exe(self.cfast_exe))
             # CFAST 7 also reads options in directory names, such as "-o" in
             # "pytest-of-user" (only "_zone.csv" is written), so it runs in the
             # directory of the input file and only gets the file name
@@ -501,7 +503,7 @@ class CFASTModel:
             try:
                 result = subprocess.run(
                     [
-                        cfast_exe,
+                        abs_cfast_exe,
                         # CFAST 8 no longer appends ".in" at the end of the input file name
                         Path(input_file_path).name,
                         *self.extra_arguments,
@@ -524,8 +526,8 @@ class CFASTModel:
                     output += self._get_log()
                 if "Normal exit from CFAST" not in output:
                     warnings.warn(
-                        "CFAST did not report a normal exit, so results can be "
-                        f"truncated.{_get_stop_reason(output)}",
+                        f"CFAST did not report a normal exit for '{self.file_name}', "
+                        f"so results can be truncated.{_get_stop_reason(output)}",
                         RuntimeWarning,
                         stacklevel=2,
                     )
@@ -546,7 +548,7 @@ class CFASTModel:
 
             except subprocess.TimeoutExpired:
                 warnings.warn(
-                    f"CFAST execution exceeded timeout of {timeout} seconds. Attempting to read available output files.",
+                    f"CFAST execution of '{self.file_name}' exceeded timeout of {timeout} seconds. Attempting to read available output files.",
                     RuntimeWarning,
                     stacklevel=2,
                 )
@@ -593,7 +595,6 @@ class CFASTModel:
         finally:
             if file_name is not None:
                 self.file_name = original_file_name
-                self._written_content = original_written_content
 
     def update_fire_params(
         self,
@@ -664,6 +665,7 @@ class CFASTModel:
         ... )
         """
         new_model = copy.deepcopy(self)
+        new_model._written_content = None
         if getattr(new_model, "simulation_environment", None) is None:
             raise ValueError("Model has no simulation_environment object")
 
@@ -1021,6 +1023,7 @@ class CFASTModel:
         """
         _, attr, label, _ = _COMPONENT_SPECS[kind]
         new_model = copy.deepcopy(self)
+        new_model._written_content = None
         coll = getattr(new_model, attr)
         if not coll:
             raise ValueError(f"Model has no {label} to update")
@@ -1041,6 +1044,7 @@ class CFASTModel:
         """Append a component to the relevant list and return a new model."""
         _, attr, _, _ = _COMPONENT_SPECS[kind]
         new_model = copy.deepcopy(self)
+        new_model._written_content = None
         getattr(new_model, attr).append(component)
         new_model._validate_dependencies()
         return new_model
