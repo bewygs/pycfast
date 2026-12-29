@@ -76,7 +76,7 @@ class SimulationEnvironment(CFASTComponent):
         value for the equation solver and can normally be left at the default value. In
         cases (which are hopefully rare) where the model fails to converge on a solution,
         this value can be reduced which often will allow the simulation to successfully
-        complete. Default units: s, default value: 2 s.
+        complete. Default units: s, default value: 1 s.
     lower_oxygen_limit : float, optional
         In the CFAST model, a limit is incorporated by limiting the burning rate as the
         oxygen level decreases until a "lower oxygen limit" (LOL) is reached. The lower
@@ -135,7 +135,7 @@ class SimulationEnvironment(CFASTComponent):
         interior_temperature: float | None = 20,
         exterior_temperature: float | None = 20,
         adiabatic: bool | None = None,
-        max_time_step: float | None = None,  # =2 in CFAST if None
+        max_time_step: float | None = None,  # =1 in CFAST if None
         lower_oxygen_limit: float | None = None,
         max_iteration: int | None = None,
         specific_extinction: tuple[float, float] | None = None,
