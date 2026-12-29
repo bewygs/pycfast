@@ -66,9 +66,11 @@ _CFAST_BLOCK = re.compile(
 class _NamelistParams(dict[str, Any]):
     """Parameters of a namelist block that remember which keys were read."""
 
-    def __init__(self, params: dict[str, Any]) -> None:
+    def __init__(self, params: dict[str, Any], block_name: str) -> None:
         super().__init__(params)
         self.read_keys: set[str] = set()
+        block_id = params.get("ID")
+        self.label = f"&{block_name}" + (f" '{block_id}'" if block_id else "")
 
     def __getitem__(self, key: str) -> Any:
         self.read_keys.add(key)
@@ -280,7 +282,9 @@ class CFASTParser:
                 continue  # TAIL block marks the end of the file
             elif block_name_lower in block_handlers:
                 # Convert keys to uppercase for existing parsing methods
-                params = _NamelistParams({k.upper(): v for k, v in block_data.items()})
+                params = _NamelistParams(
+                    {k.upper(): v for k, v in block_data.items()}, block_name.upper()
+                )
                 block_handlers[block_name_lower](params)
                 self._warn_unread_keys(block_name.upper(), params, warned_keys)
             elif block_name_lower in removed_blocks:
@@ -491,8 +495,9 @@ class CFASTParser:
             If required parameter is missing or type conversion fails.
         """
         value = params.get(key, default)
+        prefix = f"{params.label}: " if isinstance(params, _NamelistParams) else ""
         if required and value is None:
-            raise ValueError(f"Missing required parameter: {key}")
+            raise ValueError(f"{prefix}Missing required parameter: {key}")
         if param_type is list and isinstance(value, str | int | float):
             value = [value]
         if param_type and value is not None:
@@ -500,7 +505,8 @@ class CFASTParser:
                 value = param_type(value)
             except Exception as err:
                 raise ValueError(
-                    f"Parameter {key} could not be converted to {param_type}: {value}"
+                    f"{prefix}Parameter {key} could not be converted to "
+                    f"{param_type}: {value}"
                 ) from err
         return value
 

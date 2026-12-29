@@ -383,6 +383,29 @@ class TestCFASTParser:
             ]
         ]
 
+    @pytest.mark.parametrize(
+        "block, message",
+        [
+            (
+                "&MATL ID = 'M1' CONDUCTIVITY = 0.16 /",
+                "&MATL 'M1': Missing required parameter: DENSITY",
+            ),
+            (
+                "&MATL ID = 'M1' CONDUCTIVITY = 'high' /",
+                "&MATL 'M1': Parameter CONDUCTIVITY could not be converted",
+            ),
+            ("&MATL DENSITY = 800 /", "&MATL: Missing required parameter: ID"),
+        ],
+    )
+    def test_parse_file_error_names_block(
+        self, tmp_path: Path, block: str, message: str
+    ) -> None:
+        """Test that a missing or invalid key error names the block and its ID."""
+        source = tmp_path / "source.in"
+        source.write_text(f"&HEAD VERSION = 7700, TITLE = 'Test' /\n{block}\n")
+        with pytest.raises(ValueError, match=f"^{message}"):
+            CFASTParser().parse_file(source)
+
     # can be removed with SurfaceConnection in PyCFAST 0.5.0
     def test_parse_file_keeps_conn_blocks(self, tmp_path: Path) -> None:
         """Test that &CONN blocks are parsed and written back on save."""
