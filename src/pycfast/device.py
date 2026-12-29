@@ -67,6 +67,7 @@ class Device(CFASTComponent):
     thickness : float, optional
         Thickness of the target material. If not specified, will use value from
         the material definition.
+        For a cylinder, this is the diameter (the radius in CFAST 8).
     temperature_depth : float
         For each target, CFAST calculates the internal temperature at a number of
         node points within the target. By default, the reported internal temperature
