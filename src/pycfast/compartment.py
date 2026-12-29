@@ -282,6 +282,11 @@ class Compartment(CFASTComponent):
                     f"Compartment '{self.id}': cross_sect_areas and cross_sect_heights "
                     "must have the same length"
                 )
+            if self.cross_sect_heights != sorted(self.cross_sect_heights):
+                raise ValueError(
+                    f"Compartment '{self.id}': cross_sect_heights must be in "
+                    f"ascending order, got {self.cross_sect_heights}."
+                )
 
         for dim, val in (
             ("width", self.width),

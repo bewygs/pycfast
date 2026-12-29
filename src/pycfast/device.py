@@ -81,6 +81,7 @@ class Device(CFASTComponent):
     setpoint : float, optional
         Temperature at or above which the detector link activates.
         Required for HEAT_DETECTOR and SPRINKLER. Default units: °C.
+        Not allowed for SMOKE_DETECTOR, use ``obscuration`` instead.
     rti : float, optional
         The Response Time Index (RTI) for the sprinkler or detection device.
         Required for HEAT_DETECTOR and SPRINKLER. Default units: (m·s)^(1/2).
@@ -361,6 +362,8 @@ class Device(CFASTComponent):
                         f"Device '{self.id}': normal components must be numbers "
                         "(int or float)."
                     )
+                if not any(self.normal):
+                    raise ValueError(f"Device '{self.id}': normal can't be (0, 0, 0).")
 
             # CFAST reads any other value as meters but we enforce explicit units for clarity
             if self.depth_units not in {"FRACTION", "M"}:
@@ -417,6 +420,11 @@ class Device(CFASTComponent):
                         f"SPRINKLER '{self.id}': spray_density must be >= 0, got {self.spray_density}."
                     )
             elif self.type == "SMOKE_DETECTOR":
+                if self.setpoint is not None:
+                    raise ValueError(
+                        f"SMOKE_DETECTOR '{self.id}': setpoint is not used, "
+                        "set obscuration instead."
+                    )
                 if not 0.0 <= self.obscuration <= 100.0:
                     warnings.warn(
                         f"SMOKE_DETECTOR '{self.id}': obscuration={self.obscuration} is outside [0, 100] %/m. "
@@ -517,7 +525,7 @@ class Device(CFASTComponent):
             Compartment ID
         location: tuple[float, float, float]
             (x, y, z) position
-        target_type: str
+        type: str
             "PLATE" or "CYLINDER"
         material_id: str
             Material identifier

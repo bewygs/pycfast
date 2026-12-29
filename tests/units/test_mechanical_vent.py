@@ -229,7 +229,7 @@ class TestMechanicalVent:
     def test_init_invalid_fraction_values(self, make_mechanical_vent):
         """Test that initialization fails with fraction values outside [0, 1]."""
         with pytest.raises(ValueError, match=r"must be in \[0, 1\]"):
-            make_mechanical_vent(fraction=[-0.5, 1.0])
+            make_mechanical_vent(time=[0, 60], fraction=[-0.5, 1.0])
 
     def test_init_invalid_criterion(self, make_mechanical_vent):
         """Test that an unknown criterion is rejected."""
@@ -267,6 +267,26 @@ class TestMechanicalVent:
         kwargs = {"time": [0, 60], "fraction": [0, 1], param: (0, 1)}
         with pytest.raises(TypeError, match=f"{param} must be a list, got tuple"):
             make_mechanical_vent(**kwargs)
+
+    @pytest.mark.parametrize("param", ["time", "fraction"])
+    def test_init_time_or_fraction_alone(self, make_mechanical_vent, param):
+        """Test that time without fraction, or the reverse, is rejected."""
+        with pytest.raises(ValueError, match="must be given together"):
+            make_mechanical_vent(**{param: [0, 1]})
+
+    @pytest.mark.parametrize(
+        ("param", "value"),
+        [
+            ("set_point", 100),
+            ("device_id", "T1"),
+            ("pre_fraction", 0),
+            ("post_fraction", 0),
+        ],
+    )
+    def test_init_missing_criterion(self, make_mechanical_vent, param, value):
+        """Test that parameters ignored without a criterion are rejected."""
+        with pytest.raises(ValueError, match="require open_close_criterion"):
+            make_mechanical_vent(**{param: value})
 
     def test_init_negative_filter_time_warning(self, make_mechanical_vent):
         """Test that a warning is raised for negative filter_time."""

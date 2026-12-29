@@ -267,6 +267,20 @@ class CeilingFloorVent(CFASTComponent):
                     raise ValueError(
                         f"CeilingFloorVent '{self.id}': time values must be monotonically increasing, got {self.time}."
                     )
+        elif self.time or self.fraction:
+            raise ValueError(
+                f"CeilingFloorVent '{self.id}': time and fraction must be given together."
+            )
+        elif (
+            self.set_point is not None
+            or self.device_id is not None
+            or self.pre_fraction not in (None, 1)
+            or self.post_fraction not in (None, 1)
+        ):
+            raise ValueError(
+                f"CeilingFloorVent '{self.id}': set_point, device_id, pre_fraction and "
+                "post_fraction require open_close_criterion 'TEMPERATURE' or 'FLUX'."
+            )
 
     def __repr__(self) -> str:
         """Return a detailed string representation of the CeilingFloorVent."""

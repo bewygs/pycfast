@@ -2397,6 +2397,8 @@ class TestCFASTModelValidateDependencies:
             comp_id="ROOM1",
             fire_id="PU",
             location=[1.0, 1.0],
+            ignition_criterion="TEMPERATURE",
+            set_point=100.0,
             device_id="UNKNOWN",
         )
         with pytest.raises(ValueError, match="device_id='UNKNOWN' does not match"):

@@ -373,22 +373,10 @@ class TestFire:
         result = fire.to_input_string()
         assert "IGNITION_CRITERION = 'TIME' SETPOINT = 100.0" in result
 
-    def test_init_with_device_id_only(self):
-        """Test initialization with device_id but no ignition criterion."""
-        fire = Fire(
-            id="FIRE1",
-            comp_id="ROOM1",
-            fire_id="POLYURETHANE",
-            location=[2.0, 3.0],
-            device_id="SENSOR1",
-        )
-        assert fire.device_id == "SENSOR1"
-        assert fire.ignition_criterion is None
-
-        result = fire.to_input_string()
-        # DEVC_ID is not included when there's no ignition criterion
-        assert "DEVC_ID" not in result
-        assert "IGNITION_CRITERION" not in result
+    def test_init_device_id_without_criterion(self, make_fire):
+        """Test that a device_id ignored without a criterion is rejected."""
+        with pytest.raises(ValueError, match="device_id requires ignition_criterion"):
+            make_fire(set_point=200, device_id="T1")
 
     def test_repr(self):
         """Test __repr__ method."""
@@ -805,6 +793,19 @@ class TestFireDictDataTable:
         """Test dict data_table with NumPy arrays as columns."""
         columns = {label: np.array([0.0, 60.0]) for label in Fire.LABELS}
         assert make_fire(data_table=columns).data_table == [[0.0] * 9, [60.0] * 9]
+
+    @pytest.mark.parametrize(
+        ("param", "value"),
+        [
+            ("heat_of_combustion", np.nan),
+            ("location", (1.0, None)),
+            ("data_table", [[np.nan] * 9]),
+        ],
+    )
+    def test_nan(self, make_fire, param, value):
+        """Test that missing values are rejected in numbers, sequences and data_table."""
+        with pytest.raises(ValueError, match=f": {param} can't contain missing"):
+            make_fire(**{param: value})
 
     def test_dict_data_table_all_scalars_raises(self, make_fire):
         """Test that dict with only scalar values raises an error."""

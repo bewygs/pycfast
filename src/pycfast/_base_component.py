@@ -6,6 +6,7 @@ from abc import ABC, abstractmethod
 from typing import Any, ClassVar
 
 import numpy as np
+import pandas as pd
 
 
 class CFASTComponent(ABC):
@@ -24,6 +25,13 @@ class CFASTComponent(ABC):
             raise TypeError(
                 f"{type(self).__name__}: {key} must be a single value, "
                 f"got {type(value).__name__}."
+            )
+        # E.g. an empty cell in a CSV file read with pandas
+        if value is not None and pd.isna(np.asarray(value, dtype=object)).any():
+            # The data_table of a fire is stored as _data_table
+            raise ValueError(
+                f"{type(self).__name__}: {key.lstrip('_')} can't contain "
+                "missing values (NaN or None)."
             )
         # NumPy booleans fail the bool checks, and unsigned integers cannot be negative
         if isinstance(value, np.bool_ | np.integer):
