@@ -1227,10 +1227,10 @@ class TestParseCFASTFile:
         source.write_text(
             f"&HEAD VERSION = 7700, TITLE = '{value}' /\n"
             "&TIME SIMULATION = 60 /\n"
-            f"&MATL ID = '{value}' MATERIAL = '{value}', CONDUCTIVITY = 0.16"
+            f"&MATL ID = 'M {value}' MATERIAL = '{value}', CONDUCTIVITY = 0.16"
             " DENSITY = 790 SPECIFIC_HEAT = 0.9, THICKNESS = 0.016 EMISSIVITY = 0.9 /\n"
             f"&COMP ID = '{value}' DEPTH = 4 HEIGHT = 3 WIDTH = 4"
-            f" WALL_MATL_ID = '{value}' WALL_THICKNESS = 0.016 ORIGIN = 0, 0, 0 /\n"
+            f" WALL_MATL_ID = 'M {value}' WALL_THICKNESS = 0.016 ORIGIN = 0, 0, 0 /\n"
             f"&VENT TYPE = 'WALL' ID = 'V1' COMP_IDS = '{value}', 'OUTSIDE'"
             " BOTTOM = 0 HEIGHT = 2 WIDTH = 1 FACE = 'FRONT' OFFSET = 1 /\n"
         )
@@ -1239,7 +1239,7 @@ class TestParseCFASTFile:
 
         model = parse_cfast_file(saved)
         assert model.simulation_environment.title == name
-        assert model.material_properties[0].id == name
+        assert model.material_properties[0].id == f"M {name}"
         assert model.material_properties[0].material == name
         assert model.compartments[0].id == name
         assert model.wall_vents[0].comps_ids == (name, "OUTSIDE")

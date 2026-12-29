@@ -836,6 +836,8 @@ class TestCFASTModel:
             ("my_input.in", None),
             ("two-room-fire.in", None),
             ("run-1.in", None),
+            # The most dashes CFAST 7 can read
+            ("run-2026-12-29-14-30-05-a.in", None),
             # CFAST stops reading the name at the first space or comma
             ("test run-v2.in", None),
         ],
@@ -858,6 +860,50 @@ class TestCFASTModel:
         assert len(messages) == (option is not None)
         if option:
             assert f"'{option}' in the file name '{file_name}'" in messages[0]
+
+    @pytest.mark.usefixtures("cfast_on_path")
+    @pytest.mark.parametrize(
+        "file_name", ["room-fire-Closed-door.in", "run-2026-12-29-14-30-05-a-b.in"]
+    )
+    @patch("subprocess.run")
+    def test_run_file_name_with_unsupported_dashes(
+        self, mock_subprocess, file_name, tmp_path
+    ):
+        """A file name whose dashes always make CFAST 7 fail is refused."""
+        model = self.create_minimal_model()
+        with pytest.raises(ValueError, match="cannot run the file name"):
+            model.run(file_name=str(tmp_path / file_name))
+        mock_subprocess.assert_not_called()
+
+    @pytest.mark.usefixtures("cfast_on_path")
+    @patch("subprocess.run")
+    def test_run_file_name_max_length(self, mock_subprocess, tmp_path):
+        """Test the longest file name CFAST 7 can open, without counting ".in"."""
+        model = self.create_minimal_model()
+        mock_subprocess.return_value = Mock(
+            returncode=0, stdout="Normal exit from CFAST", stderr=""
+        )
+        with pytest.warns(RuntimeWarning, match="not found"):
+            model.run(file_name=str(tmp_path / ("a" * 64 + ".in")))
+        with pytest.raises(ValueError, match="only reads 64 characters"):
+            model.run(file_name=str(tmp_path / ("a" * 65 + ".in")))
+
+    @pytest.mark.usefixtures("cfast_on_path")
+    @patch("subprocess.run")
+    def test_run_too_many_columns(self, mock_subprocess, tmp_path):
+        """A table whose rows CFAST splits over several lines is not returned."""
+        model = self.create_minimal_model()
+
+        def write_csv(*args, **kwargs):
+            row = "0.0," * 16384 + "\n0.0\n"
+            (tmp_path / "run_zone.csv").write_text(row * 3)
+            return Mock(returncode=0, stdout="Normal exit from CFAST", stderr="")
+
+        mock_subprocess.side_effect = write_csv
+
+        with pytest.warns(RuntimeWarning, match="maximum of 16384 columns"):
+            results = model.run(file_name=str(tmp_path / "run.in"))
+        assert results["zone"] is None
 
     def test_get_log_content(self):
         """Test log file reading."""
@@ -2093,6 +2139,50 @@ class TestCFASTModelValidateDependencies:
         fire_dup = Fire(id="FIRE1", comp_id="ROOM1", fire_id="PU", location=[2.0, 2.0])
         with pytest.raises(ValueError, match="Duplicate id 'FIRE1'"):
             self._make(sim_env, [room1], fires=[fire, fire_dup])
+
+    def test_duplicate_id_between_component_types(self, sim_env):
+        """Test that a compartment and a vent cannot share an id."""
+        office = Compartment(id="Office")
+        door = WallVent(
+            id="Office",
+            comps_ids=["Office", "OUTSIDE"],
+            bottom=0.0,
+            height=2.0,
+            width=1.0,
+            face="FRONT",
+            offset=1.0,
+        )
+        with pytest.raises(ValueError, match="in wall_vents, already used in compart"):
+            self._make(sim_env, [office], wall_vents=[door])
+
+    @pytest.mark.parametrize("name", ["Outside", "OUTSIDE"])
+    def test_compartment_named_outside(self, sim_env, name):
+        """Test that a compartment cannot have the name CFAST uses for the exterior."""
+        with pytest.raises(ValueError, match="cannot be named 'Outside' or 'OUTSIDE'"):
+            self._make(sim_env, [Compartment(id=name)])
+
+    def test_target_material_id_max_length(self, sim_env):
+        """Test the 16-byte limit, which applies to targets but not to surfaces."""
+        material = Material(
+            id="é" * 8 + "a",
+            material="Gypsum Board",
+            conductivity=0.17,
+            density=790,
+            specific_heat=0.9,
+            thickness=0.016,
+        )
+        room = Compartment(id="ROOM1", wall_mat_id=material.id, wall_thickness=0.016)
+        model = self._make(sim_env, [room], material_properties=[material])
+        target = Device.create_target(
+            id="T1",
+            comp_id="ROOM1",
+            location=[1.0, 1.0, 1.0],
+            type="PLATE",
+            material_id=material.id,
+            normal=[0, 0, 1],
+        )
+        with pytest.raises(ValueError, match="the maximum is 16 characters"):
+            model.add(target)
 
     def test_fire_id_max_length_in_bytes(self, sim_env, room1):
         """Test that the limit also applies to fires and counts "é" as 2, as in CFAST."""
