@@ -8,6 +8,7 @@ back to CFASTModel objects using the various PyCFAST object.
 from __future__ import annotations
 
 import math
+import re
 import warnings
 from pathlib import Path
 from typing import Any
@@ -53,6 +54,13 @@ VENT_TYPE_WALL = "WALL"
 VENT_TYPE_FLOOR = "FLOOR"
 VENT_TYPE_CEILING = "CEILING"
 VENT_TYPE_MECHANICAL = "MECHANICAL"
+
+# A block starts at the beginning of a line, with its name in upper case, and ends at the
+# first "/" outside quotes and comments. CFAST ignores the rest of the file but f90nml
+# does not.
+_CFAST_BLOCK = re.compile(
+    r"""^ *&[A-Z]{4}(?:'[^']*'?|"[^"]*"?|![^\n]*|[^'"!/]+)*/?""", re.MULTILINE
+)
 
 
 class _NamelistParams(dict[str, Any]):
@@ -188,6 +196,8 @@ class CFASTParser:
                 raise ValueError(
                     f"Unknown encoding in {file_path}, save the file in UTF-8."
                 ) from e
+
+        content = "\n".join(_CFAST_BLOCK.findall(content))
 
         try:
             nml_data = f90nml.reads(content)
@@ -332,7 +342,7 @@ class CFASTParser:
         if labels is None:
             return rows
 
-        # Unknown labels are ignored and absent columns get 0.0, the &CHEM default
+        # Like CFAST, use 0.0 for an absent column
         canonical = FireDefinition.LABELS
         label_to_src = {label: i for i, label in enumerate(labels)}
 
@@ -353,21 +363,33 @@ class CFASTParser:
         This method is called after all blocks are parsed. A :class:`FireDefinition`
         is built per unique ``fire_id`` (from its CHEM chemistry and TABL data rows)
         and shared by every :class:`Fire` instance that references it.
+
+        Raises
+        ------
+        ValueError:
+            If a fire has no &CHEM block or no &TABL data, or if a &TABL block has
+            no &CHEM block.
         """
         definitions: dict[str, FireDefinition] = {}
 
         def _definition_for(fire_id: str) -> FireDefinition:
             if fire_id not in definitions:
-                chem = self._fire_chem.get(fire_id, {})
-                rows = self._fire_data_rows.get(fire_id) or None
-                if rows is not None:
-                    rows = self._remap_data_rows(fire_id, rows)
+                rows = self._remap_data_rows(fire_id, self._fire_data_rows[fire_id])
                 definitions[fire_id] = FireDefinition(
-                    fire_id=fire_id, data_table=rows, **chem
+                    fire_id=fire_id, data_table=rows, **self._fire_chem[fire_id]
                 )
             return definitions[fire_id]
 
         for instance in self._pending_fires:
+            for name, found in (
+                ("&CHEM block", self._fire_chem),
+                ("&TABL data", self._fire_data_rows),
+            ):
+                if not found.get(instance["fire_id"]):
+                    raise ValueError(
+                        f"Fire '{instance['id']}': no {name} with "
+                        f"ID = '{instance['fire_id']}'."
+                    )
             fire = Fire(
                 id=instance["id"],
                 comp_id=instance["comp_id"],
@@ -378,6 +400,10 @@ class CFASTParser:
                 definition=_definition_for(instance["fire_id"]),
             )
             self.fires.append(fire)
+
+        for fire_id in [*self._fire_labels, *self._fire_data_rows]:
+            if fire_id not in self._fire_chem:
+                raise ValueError(f"TABL '{fire_id}': no &CHEM block with this ID.")
 
     def _clean_content(self, content: str) -> str:
         """
@@ -700,7 +726,7 @@ class CFASTParser:
 
     def _parse_vent_block(self, params: dict[str, Any]) -> None:
         """Parse VENT namelist block."""
-        vent_type = params.get("TYPE", "").upper()
+        vent_type = self._get_param(params, "TYPE", required=True, param_type=str)
 
         if vent_type == VENT_TYPE_WALL:
             self._parse_wall_vent(params)
@@ -878,9 +904,14 @@ class CFASTParser:
             labels = params["LABELS"]
             if isinstance(labels, str):
                 labels = [labels]
-            labels = [label.upper() for label in labels]
-            if "TIME" not in labels:
-                raise ValueError(f"TABL '{fire_id}': LABELS must include 'TIME'.")
+            unknown = [label for label in labels if label not in FireDefinition.LABELS]
+            if unknown:
+                raise ValueError(f"TABL '{fire_id}': unknown LABELS {unknown}.")
+            for label in ("TIME", "HRR"):
+                if label not in labels:
+                    raise ValueError(
+                        f"TABL '{fire_id}': LABELS must include '{label}'."
+                    )
             self._fire_labels[fire_id] = labels
             return
 
@@ -934,6 +965,9 @@ class CFASTParser:
             # Used by a NIST verification file, CFAST reads it as meters
             if device_params["depth_units"] == "DISTANCE":
                 device_params["depth_units"] = "M"
+            # CFAST uses its built-in DEFAULT material when the name is blank
+            if device_params["material_id"] == "":
+                device_params["material_id"] = "DEFAULT"
             device = Device(**device_params)
 
         elif device_type == "HEAT_DETECTOR":

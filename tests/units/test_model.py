@@ -2244,6 +2244,24 @@ class TestCFASTModelValidateDependencies:
         ):
             self._make(sim_env, [room1], devices=[device], material_properties=[mat])
 
+    def test_device_temperature_depth_default_material(self, sim_env, room1):
+        """Test that the limit also applies to the built-in material of CFAST."""
+        device = Device(
+            id="T1",
+            comp_id="ROOM1",
+            location=[1.0, 2.0, 1.5],
+            type="PLATE",
+            material_id="DEFAULT",
+            surface_orientation="CEILING",
+            thickness=0.02,
+            depth_units="M",
+            temperature_depth=0.03,
+        )
+        with pytest.raises(
+            ValueError, match="temperature_depth=0.03 m must not exceed"
+        ):
+            self._make(sim_env, [room1], devices=[device])
+
     def test_device_temperature_depth_own_thickness(self, sim_env, room1):
         """Test that the limit is the thickness of the target, which is included."""
         mat = Material(
