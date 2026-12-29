@@ -42,9 +42,9 @@ class WallVent(CFASTComponent):
     width : float, optional
         The width of the opening. Default units: m, default value: 0 m.
     face : str
-        The wall on which the vent is positioned. Choices are Front, Rear, Right, Left and
-        are relative to the X-Z plane (Front and Rear faces are parallel to the X-axis;
-        left and right are parallel to the Y-axis).
+        The wall on which the vent is positioned. Choices are "FRONT",
+        "REAR", "RIGHT", "LEFT" and are relative to the X-Z plane (Front and Rear faces
+        are parallel to the X-axis; left and right are parallel to the Y-axis).
     offset : float, optional
         For visualization only, the horizontal distance between the near edge of the vent
         and the origin of the axis defined by the selected face in the first compartment.
@@ -216,7 +216,7 @@ class WallVent(CFASTComponent):
                         f"WallVent '{self.id}': fraction[{i}]={f} must be in [0, 1]."
                     )
 
-        if self.face and self.face.upper() not in {"FRONT", "REAR", "RIGHT", "LEFT"}:
+        if self.face and self.face not in {"FRONT", "REAR", "RIGHT", "LEFT"}:
             raise ValueError(
                 f"WallVent '{self.id}': face must be one of {{'FRONT', 'REAR', 'RIGHT', 'LEFT'}}, got '{self.face}'."
             )
@@ -253,6 +253,20 @@ class WallVent(CFASTComponent):
                     raise ValueError(
                         f"WallVent '{self.id}': time values must be monotonically increasing, got {self.time}."
                     )
+        elif self.time or self.fraction:
+            raise ValueError(
+                f"WallVent '{self.id}': time and fraction must be given together."
+            )
+        elif (
+            self.set_point is not None
+            or self.device_id is not None
+            or self.pre_fraction not in (None, 1)
+            or self.post_fraction not in (None, 1)
+        ):
+            raise ValueError(
+                f"WallVent '{self.id}': set_point, device_id, pre_fraction and "
+                "post_fraction require open_close_criterion 'TEMPERATURE' or 'FLUX'."
+            )
 
         if (self.height is not None and self.height == 0) or (
             self.width is not None and self.width == 0

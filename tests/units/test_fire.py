@@ -806,6 +806,19 @@ class TestFireDictDataTable:
         columns = {label: np.array([0.0, 60.0]) for label in Fire.LABELS}
         assert make_fire(data_table=columns).data_table == [[0.0] * 9, [60.0] * 9]
 
+    @pytest.mark.parametrize(
+        ("param", "value"),
+        [
+            ("heat_of_combustion", np.nan),
+            ("location", (1.0, None)),
+            ("data_table", [[np.nan] * 9]),
+        ],
+    )
+    def test_nan(self, make_fire, param, value):
+        """Test that missing values are rejected in numbers, sequences and data_table."""
+        with pytest.raises(ValueError, match=f": {param} can't contain missing"):
+            make_fire(**{param: value})
+
     def test_dict_data_table_all_scalars_raises(self, make_fire):
         """Test that dict with only scalar values raises an error."""
         with pytest.raises(ValueError, match="at least one list-valued column"):

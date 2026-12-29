@@ -308,6 +308,20 @@ class MechanicalVent(CFASTComponent):
                         f"MechanicalVent '{self.id}': device_id must be provided "
                         f"when open_close_criterion='{self.open_close_criterion}'."
                     )
+        elif self.time or self.fraction:
+            raise ValueError(
+                f"MechanicalVent '{self.id}': time and fraction must be given together."
+            )
+        elif (
+            self.set_point is not None
+            or self.device_id is not None
+            or self.pre_fraction not in (None, 1)
+            or self.post_fraction not in (None, 1)
+        ):
+            raise ValueError(
+                f"MechanicalVent '{self.id}': set_point, device_id, pre_fraction and "
+                "post_fraction require open_close_criterion 'TEMPERATURE' or 'FLUX'."
+            )
 
         for i, a in enumerate(self.area):
             if a < 0:

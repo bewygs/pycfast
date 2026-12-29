@@ -157,7 +157,7 @@ class TestWallVent:
 
     @pytest.mark.parametrize(
         "face",
-        ["BACK", "TOP", "BOTTOM", "invalid"],
+        ["BACK", "TOP", "BOTTOM", "invalid", "right"],
     )
     def test_init_invalid_face(self, make_wall_vent, face: str):
         """Test that initialization fails with invalid face value."""
@@ -212,6 +212,26 @@ class TestWallVent:
         kwargs = {"time": [0, 60], "fraction": [0, 1], param: (0, 1)}
         with pytest.raises(TypeError, match=f"{param} must be a list, got tuple"):
             make_wall_vent(**kwargs)
+
+    @pytest.mark.parametrize("param", ["time", "fraction"])
+    def test_init_time_or_fraction_alone(self, make_wall_vent, param):
+        """Test that time without fraction, or the reverse, is rejected."""
+        with pytest.raises(ValueError, match="must be given together"):
+            make_wall_vent(**{param: [0, 1]})
+
+    @pytest.mark.parametrize(
+        ("param", "value"),
+        [
+            ("set_point", 100),
+            ("device_id", "T1"),
+            ("pre_fraction", 0),
+            ("post_fraction", 0),
+        ],
+    )
+    def test_init_missing_criterion(self, make_wall_vent, param, value):
+        """Test that parameters ignored without a criterion are rejected."""
+        with pytest.raises(ValueError, match="require open_close_criterion"):
+            make_wall_vent(**{param: value})
 
     def test_init_invalid_comps_ids_type(self):
         """Test that non-sequence comps_ids raises TypeError."""
@@ -523,22 +543,3 @@ class TestWallVentSetattrValidation:
         )
         with pytest.raises(ValueError, match="equal length"):
             setattr(vent, key, value)
-
-    def test_setattr_valid_matching_time_fraction(self, make_wall_vent):
-        """Setting matching time/fraction when both are None initially is accepted.
-
-        Note: If time and fraction are already set, they cannot be changed independently
-        due to the validation constraint. This is expected behavior.
-        """
-        vent = make_wall_vent(time=None, fraction=None)
-
-        vent.time = [0.0, 100.0, 200.0]
-        assert vent.time == [0.0, 100.0, 200.0]
-
-        vent.fraction = [1.0, 0.5, 0.0]
-        assert len(vent.time) == len(vent.fraction) == 3
-        assert vent.open_close_criterion is None
-        assert (
-            "CRITERION = 'TIME' T = 0.0, 100.0, 200.0 F = 1.0, 0.5, 0.0"
-            in vent.to_input_string()
-        )

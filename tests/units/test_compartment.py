@@ -87,6 +87,11 @@ class TestCompartment:
         comp = Compartment(id="ROOM1", shaft=np.True_, hall=np.False_)  # type: ignore[arg-type]
         assert "SHAFT = .TRUE. " in comp.to_input_string()
 
+    def test_cross_sect_heights_not_ascending(self):
+        """Test that section heights given from top to bottom are rejected."""
+        with pytest.raises(ValueError, match="must be in ascending order"):
+            Compartment(id="ROOM1", cross_sect_areas=[4, 16], cross_sect_heights=[3, 0])
+
     def test_init_shaft_and_hall_both_true(self):
         """Test that initialization fails when both shaft and hall are True."""
         with pytest.raises(ValueError, match="shaft and hall cannot both be True"):

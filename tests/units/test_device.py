@@ -307,6 +307,18 @@ class TestDevice:
                 temperature_depth=0.0005,
             )
 
+    def test_init_target_zero_normal(self):
+        """Test that a null normal vector is rejected."""
+        with pytest.raises(ValueError, match="normal can't be"):
+            Device.create_target(
+                id="T1",
+                comp_id="ROOM1",
+                location=[1, 1, 0],
+                type="PLATE",
+                material_id="STEEL",
+                normal=[0, 0, 0],
+            )
+
     def test_init_target_non_numeric_normal(self):
         """Test that a non-numeric normal component raises TypeError."""
         with pytest.raises(TypeError, match="normal components must be numbers"):
@@ -453,6 +465,17 @@ class TestDevice:
                 location=[2.0, 2.0, 2.3],
                 type="SMOKE_DETECTOR",
                 obscuration=-5.0,  # Invalid obscuration
+            )
+
+    def test_init_smoke_detector_with_setpoint(self):
+        """Test that a setpoint is rejected for a smoke detector."""
+        with pytest.raises(ValueError, match="set obscuration instead"):
+            Device(
+                id="SD1",
+                comp_id="ROOM1",
+                location=[2.0, 2.0, 2.3],
+                type="SMOKE_DETECTOR",
+                setpoint=3,
             )
 
     def test_init_heat_detector_missing_parameters(self):
