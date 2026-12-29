@@ -2219,8 +2219,8 @@ class TestCFASTModelValidateDependencies:
         with pytest.raises(ValueError, match="material_id='UNKNOWN' does not match"):
             self._make(sim_env, [room1], devices=[device])
 
-    def test_device_temperature_depth_exceeds_material_thickness(self, sim_env, room1):
-        """Test that temperature_depth >= material thickness raises ValueError."""
+    def test_device_temperature_depth_exceeds_thickness(self, sim_env, room1):
+        """Test that temperature_depth > material thickness raises ValueError."""
         mat = Material(
             id="STEEL",
             material="Steel",
@@ -2240,12 +2240,12 @@ class TestCFASTModelValidateDependencies:
             temperature_depth=0.02,
         )
         with pytest.raises(
-            ValueError, match="temperature_depth=0.02 m must be less than"
+            ValueError, match="temperature_depth=0.02 m must not exceed"
         ):
             self._make(sim_env, [room1], devices=[device], material_properties=[mat])
 
-    def test_device_temperature_depth_valid_meters(self, sim_env, room1):
-        """Test that temperature_depth < material thickness is valid."""
+    def test_device_temperature_depth_own_thickness(self, sim_env, room1):
+        """Test that the limit is the thickness of the target, which is included."""
         mat = Material(
             id="STEEL",
             material="Steel",
@@ -2261,13 +2261,14 @@ class TestCFASTModelValidateDependencies:
             type="PLATE",
             material_id="STEEL",
             surface_orientation="CEILING",
+            thickness=0.02,
             depth_units="M",
-            temperature_depth=0.005,
+            temperature_depth=0.02,
         )
         model = self._make(
             sim_env, [room1], devices=[device], material_properties=[mat]
         )
-        assert model.devices[0].temperature_depth == 0.005
+        assert model.devices[0].temperature_depth == 0.02
 
     @pytest.mark.parametrize(
         "mat_attr", ["ceiling_mat_id", "wall_mat_id", "floor_mat_id"]

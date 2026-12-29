@@ -348,8 +348,8 @@ class TestDevice:
             )
 
     def test_init_invalid_temperature_depth_meters(self):
-        """Test that temperature_depth <= 0 fails when depth_units='M'."""
-        with pytest.raises(ValueError, match=r"must be > 0 when depth_units='M'"):
+        """Test that temperature_depth < 0 fails when depth_units='M'."""
+        with pytest.raises(ValueError, match=r"must be >= 0 when depth_units='M'"):
             Device(
                 id="TARGET1",
                 comp_id="ROOM1",
@@ -361,8 +361,9 @@ class TestDevice:
                 temperature_depth=-0.1,
             )
 
-    def test_init_temperature_depth_meters_above_one(self):
-        """Test that temperature_depth > 1 is valid when depth_units='M'."""
+    @pytest.mark.parametrize("depth", [0, 1.5])
+    def test_init_valid_temperature_depth_meters(self, depth: float):
+        """Test that 0 (front surface) and more than 1 are valid in meters."""
         device = Device(
             id="TARGET1",
             comp_id="ROOM1",
@@ -371,9 +372,9 @@ class TestDevice:
             material_id="STEEL",
             normal=[0, 0, -1],
             depth_units="M",
-            temperature_depth=1.5,
+            temperature_depth=depth,
         )
-        assert device.temperature_depth == 1.5
+        assert device.temperature_depth == depth
 
     @pytest.mark.parametrize(
         ("device_type", "extra_kwargs"),

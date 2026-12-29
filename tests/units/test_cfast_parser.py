@@ -1328,6 +1328,55 @@ class TestParseCFASTFile:
 
         assert parse_cfast_file(source).devices[0].depth_units == "M"
 
+    def test_missing_keys_get_cfast_defaults(self, tmp_path: Path):
+        """Test that the keys missing from real files get the CFAST default values."""
+        source = tmp_path / "source.in"
+        source.write_text(
+            "&HEAD VERSION = 7700, TITLE = 'Test' /\n"
+            "&MATL ID = 'M1' CONDUCTIVITY = 0.16 DENSITY = 790 SPECIFIC_HEAT = 0.9"
+            " THICKNESS = 0.016 EMISSIVITY = 0.9 /\n"
+            "&COMP ID = 'R1' DEPTH = 4 HEIGHT = 3 WIDTH = 4 ORIGIN = 0, 0, 0 /\n"
+            "&VENT TYPE = 'WALL' ID = 'V1' COMP_IDS = 'R1', 'OUTSIDE' BOTTOM = 0"
+            " HEIGHT = 2 WIDTH = 1 FACE = 'FRONT' /\n"
+            "&FIRE ID = 'F1' COMP_ID = 'R1' FIRE_ID = 'WOOD' LOCATION = 1, 1 /\n"
+            "&CHEM ID = 'WOOD' CARBON = 1 HYDROGEN = 4 HEAT_OF_COMBUSTION = 50000"
+            " RADIATIVE_FRACTION = 0.35 /\n"
+            "&TABL ID = 'WOOD' LABELS = 'TIME', 'HRR', 'HEIGHT', 'AREA', 'CO_YIELD',"
+            " 'SOOT_YIELD', 'HCN_YIELD', 'HCL_YIELD', 'TRACE_YIELD' /\n"
+            "&TABL ID = 'WOOD' DATA = 0, 100, 0, 0.1, 0, 0, 0, 0, 0 /\n"
+        )
+        saved = tmp_path / "saved.in"
+        parse_cfast_file(source, saved).save()
+
+        content = saved.read_text()
+        for expected in (
+            "MATERIAL = 'NULL'",
+            "OFFSET = 0.0",
+            "CHLORINE = 0.0",
+            "NITROGEN = 0.0",
+            "OXYGEN = 0.0",
+        ):
+            assert expected in content
+
+    def test_windows_1252_file(self, tmp_path: Path):
+        """Test that a file saved by a Windows editor with an accent can be read."""
+        source = tmp_path / "source.in"
+        source.write_text(
+            "&HEAD VERSION = 7700, TITLE = 'Pièce' /\n"
+            "&COMP ID = 'R1' DEPTH = 4 HEIGHT = 3 WIDTH = 4 ORIGIN = 0, 0, 0 /\n",
+            encoding="cp1252",
+        )
+
+        assert parse_cfast_file(source).simulation_environment.title == "Pièce"
+
+    def test_unknown_encoding(self, tmp_path: Path):
+        """Test that a file that is neither UTF-8 nor Windows-1252 is refused."""
+        source = tmp_path / "source.in"
+        source.write_bytes(b"&HEAD VERSION = 7700, TITLE = '\x81' /\n")
+
+        with pytest.raises(ValueError, match="Unknown encoding .* UTF-8"):
+            parse_cfast_file(source)
+
     def test_parse_cfast_file_success(self):
         """Test successful parsing using convenience function."""
         content = """&HEAD VERSION = 7600, TITLE = 'Test Simulation' /
