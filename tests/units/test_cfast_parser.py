@@ -146,6 +146,7 @@ class TestCFASTParser:
                                &COMP ID = 'Room1', DEPTH = 5, HEIGHT = 3, WIDTH = 4, ORIGIN = 0, 0, 0 /
                                &FIRE ID = 'Fire1', COMP_ID = 'Room1', FIRE_ID = 'TestFire', LOCATION = 2.5, 2.5 /
                                &CHEM ID = 'TestFire' CARBON = 1 HYDROGEN = 4 OXYGEN = 0 NITROGEN = 0 CHLORINE = 0 HEAT_OF_COMBUSTION = 50000 RADIATIVE_FRACTION = 0.35 /
+                               &TABL ID = 'TestFire' DATA = 0, 100, 0, 0.1, 0, 0, 0, 0, 0 /
                                &TAIL /"""
 
         with tempfile.NamedTemporaryFile(mode="w", suffix=".in", delete=False) as f:
@@ -918,19 +919,20 @@ class TestCFASTParser:
     def test_parse_table_block_labels(self):
         """Test TABL block parsing with LABELS stores them keyed by fire_id."""
         parser = CFASTParser()
-        params = {"ID": "TestFire", "LABELS": ["time", "HRR"]}
+        params = {"ID": "TestFire", "LABELS": ["TIME", "HRR"]}
 
         parser._parse_table_block(params)
 
         assert parser._fire_labels["TestFire"] == ["TIME", "HRR"]
 
-    def test_parse_table_block_labels_without_time(self):
-        """Test TABL LABELS without a TIME column raise, as in CFAST."""
+    @pytest.mark.parametrize("missing", ["TIME", "HRR"])
+    def test_parse_table_block_missing_label(self, missing):
+        """Test TABL LABELS without a TIME or HRR column raise."""
         parser = CFASTParser()
-        params = {"ID": "TestFire", "LABELS": ["HRR", "AREA"]}
+        labels = [label for label in ("TIME", "HRR", "AREA") if label != missing]
 
-        with pytest.raises(ValueError, match="TIME"):
-            parser._parse_table_block(params)
+        with pytest.raises(ValueError, match=f"must include '{missing}'"):
+            parser._parse_table_block({"ID": "TestFire", "LABELS": labels})
 
     def test_parse_table_block_data(self):
         """Test TABL block parsing with DATA stores rows keyed by fire_id."""
@@ -1103,16 +1105,22 @@ class TestCFASTParser:
         ):
             parser._parse_connection_block(params)
 
-    def test_parse_vent_block_unknown_type(self):
+    @pytest.mark.parametrize("vent_type", ["UNKNOWN_VENT", "wall"])
+    def test_parse_vent_block_unknown_type(self, vent_type):
         """Test VENT block parsing with unknown vent type."""
         parser = CFASTParser()
         params = {
-            "TYPE": "UNKNOWN_VENT",
+            "TYPE": vent_type,
             "ID": "Unknown1",
         }
 
-        with pytest.raises(ValueError, match="Unknown vent type: UNKNOWN_VENT"):
+        with pytest.raises(ValueError, match=f"Unknown vent type: {vent_type}"):
             parser._parse_vent_block(params)
+
+    def test_parse_vent_block_missing_type(self):
+        """Test VENT block parsing without a vent type."""
+        with pytest.raises(ValueError, match="Missing required parameter: TYPE"):
+            CFASTParser()._parse_vent_block({"ID": "V1"})
 
     def test_vent_block_routing(self):
         """Test that VENT blocks are routed to correct parsers."""
@@ -1358,6 +1366,86 @@ class TestParseCFASTFile:
         ):
             assert expected in content
 
+    FIRE_FILE = (
+        "&HEAD VERSION = 7700, TITLE = 'Test' /\n"
+        "&COMP ID = 'R1' DEPTH = 4 HEIGHT = 3 WIDTH = 4 ORIGIN = 0, 0, 0 /\n"
+        "&FIRE ID = 'F1' COMP_ID = 'R1' FIRE_ID = 'WOOD' LOCATION = 1, 1 /\n"
+        "&CHEM ID = 'WOOD' CARBON = 1 HYDROGEN = 4 HEAT_OF_COMBUSTION = 50000"
+        " RADIATIVE_FRACTION = 0.35 /\n"
+        "&TABL ID = 'WOOD' LABELS = 'TIME', 'HRR' /\n"
+        "&TABL ID = 'WOOD' DATA = 0, 100 /\n"
+    )
+
+    @pytest.mark.parametrize("label", ["HRR ", "hrr"])
+    def test_table_unknown_label(self, tmp_path: Path, label: str):
+        """Test that a misspelled label is refused, its column would be lost."""
+        source = tmp_path / "source.in"
+        source.write_text(self.FIRE_FILE.replace("'HRR'", f"'{label}'"))
+
+        with pytest.raises(
+            ValueError, match=f"TABL 'WOOD': unknown LABELS .*'{label}'"
+        ):
+            parse_cfast_file(source)
+
+    def test_table_without_chemistry(self, tmp_path: Path):
+        """Test that a &TABL row with a misspelled ID is refused, not lost."""
+        source = tmp_path / "source.in"
+        source.write_text(self.FIRE_FILE + "&TABL ID = 'WOOD ' DATA = 60, 200 /\n")
+
+        with pytest.raises(ValueError, match="TABL 'WOOD ': no &CHEM"):
+            parse_cfast_file(source)
+
+    @pytest.mark.parametrize("block", ["CHEM", "TABL"])
+    def test_fire_without_definition(self, tmp_path: Path, block: str):
+        """Test that a fire without &CHEM or &TABL is refused, not invented."""
+        source = tmp_path / "source.in"
+        source.write_text(
+            self.FIRE_FILE.replace(f"&{block} ID = 'WOOD'", f"&{block} ID = 'PINE'")
+        )
+
+        with pytest.raises(ValueError, match=f"Fire 'F1': no &{block} .*'WOOD'"):
+            parse_cfast_file(source)
+
+    def test_text_outside_blocks(self, tmp_path: Path):
+        """Test that text between two blocks does not hide the next block."""
+        source = tmp_path / "source.in"
+        source.write_text(
+            '&HEAD VERSION = 7700, TITLE = "Bob\'s house 1/2" /\n'
+            "Room 1's door\n"
+            "&COMP ID = 'R1' ! Bob's room / office\n"
+            "  DEPTH = 4 HEIGHT = 3 WIDTH = 4 ORIGIN = 0, 0, 0 /\n"
+            "&comp ID = 'R2' /\n"
+            "\t&COMP ID = 'R3' /\n"
+            "---- Vents ----\n"
+            "&VENT TYPE = 'WALL' ID = 'V1' COMP_IDS = 'R1', 'OUTSIDE' BOTTOM = 0"
+            " HEIGHT = 2 WIDTH = 1 FACE = 'FRONT' /\n"
+        )
+
+        model = parse_cfast_file(source)
+        assert model.simulation_environment.title == "Bob's house 1/2"
+        assert len(model.compartments) == 1
+        assert len(model.wall_vents) == 1
+
+    def test_truncated_file(self, tmp_path: Path):
+        """Test that a file cut in its last block is refused, the block is not lost."""
+        source = tmp_path / "source.in"
+        source.write_text(self.FIRE_FILE + "&VENT TYPE = 'WALL' ID = 'V1'\n")
+
+        with pytest.raises(ValueError, match="Failed to parse CFAST file"):
+            parse_cfast_file(source)
+
+    def test_target_blank_material(self, tmp_path: Path):
+        """Test that MATL_ID = '' is read as the built-in material of CFAST."""
+        source = tmp_path / "source.in"
+        source.write_text(
+            "&HEAD VERSION = 7700, TITLE = 'Test' /\n"
+            "&COMP ID = 'R1' DEPTH = 4 HEIGHT = 3 WIDTH = 4 ORIGIN = 0, 0, 0 /\n"
+            "&DEVC ID = 'T1' COMP_ID = 'R1' LOCATION = 1, 1, 1 TYPE = 'PLATE'"
+            " MATL_ID = '' NORMAL = 0, 0, 1 /\n"
+        )
+
+        assert parse_cfast_file(source).devices[0].material_id == "DEFAULT"
+
     def test_windows_1252_file(self, tmp_path: Path):
         """Test that a file saved by a Windows editor with an accent can be read."""
         source = tmp_path / "source.in"
@@ -1524,15 +1612,15 @@ class TestLabelDrivenTableParsing:
         ]
 
     def test_reordered_labels(self):
-        """Reordered, partial and unknown labels are mapped by name."""
+        """Reordered and partial labels are mapped by name."""
         parser = self._parser_with_fire("x")
         parser._parse_table_block(
             {
                 "ID": "x",
-                "LABELS": ["AREA", "HRR", "UNKNOWN", "TIME", "CO_YIELD", "SOOT_YIELD"],
+                "LABELS": ["AREA", "HRR", "TIME", "CO_YIELD", "SOOT_YIELD"],
             }
         )
-        parser._parse_table_block({"ID": "x", "DATA": [0.1, 500, 7, 10, 0.01, 0.02]})
+        parser._parse_table_block({"ID": "x", "DATA": [0.1, 500, 10, 0.01, 0.02]})
         parser._finalize_fire_parsing()
 
         # Missing HEIGHT, HCN_YIELD, HCL_YIELD and TRACE_YIELD are filled with 0.0

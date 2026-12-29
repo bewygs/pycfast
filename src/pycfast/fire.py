@@ -197,13 +197,14 @@ class FireDefinition(CFASTComponent):
         ValueError
             If ``heat_of_combustion`` is not positive, an atomic count is negative,
             the data table has more points than CFAST can read, or the ``TIME``
-            column is not strictly increasing.
+            column decreases.
 
         Warns
         -----
         UserWarning
-            If carbon and hydrogen are both 0 (no hydrocarbon fuel), or if
-            ``radiative_fraction`` is outside ``[0, 1]``.
+            If carbon and hydrogen are both 0 (no hydrocarbon fuel), if
+            ``radiative_fraction`` is outside ``[0, 1]``, or if two rows of the data
+            table have the same ``TIME``.
         """
         if self.heat_of_combustion <= 0:
             raise ValueError(
@@ -247,11 +248,20 @@ class FireDefinition(CFASTComponent):
         if self._data_table:
             time_values = [row[0] for row in self._data_table]
             if any(
-                t1 >= t2 for t1, t2 in zip(time_values, time_values[1:], strict=False)
+                t1 > t2 for t1, t2 in zip(time_values, time_values[1:], strict=False)
             ):
                 raise ValueError(
                     f"FireDefinition '{self.fire_id}': TIME values in data_table must "
-                    f"be strictly monotonically increasing. Got: {time_values}"
+                    f"not decrease. Got: {time_values}"
+                )
+            # CFAST 7 can then divide by zero when it interpolates the curve
+            if len(set(time_values)) < len(time_values):
+                warnings.warn(
+                    f"FireDefinition '{self.fire_id}': two rows of data_table have the "
+                    "same TIME, CFAST can crash when there are several fires. Remove "
+                    "the row if it is repeated, or shift its TIME.",
+                    UserWarning,
+                    stacklevel=2,
                 )
 
     @property

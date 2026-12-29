@@ -904,35 +904,30 @@ class TestFireDictDataTable:
 
 
 class TestFireDataTableMonotonicity:
-    """Test TIME column strict monotonicity check in data_table."""
+    """Test TIME column monotonicity check in data_table."""
 
-    @pytest.mark.parametrize(
-        "data_table",
-        [
-            pytest.param(
-                [
+    def test_decreasing_time_raises(self, make_fire):
+        """Decreasing TIME raises ValueError."""
+        with pytest.raises(ValueError, match="TIME values in data_table must not"):
+            make_fire(
+                data_table=[
                     [0, 0, 0.5, 0.1, 0.01, 0.01, 0, 0, 0],
                     [60, 100, 0.5, 0.5, 0.01, 0.01, 0, 0, 0],
                     [30, 500, 1.0, 1.0, 0.01, 0.01, 0, 0, 0],
-                ],
-                id="decreasing-time",
-            ),
-            pytest.param(
-                [
+                ]
+            )
+
+    def test_equal_time_warns(self, make_fire):
+        """Two rows with the same TIME are a step, accepted with a warning."""
+        with pytest.warns(UserWarning, match="same TIME, CFAST can crash"):
+            fire = make_fire(
+                data_table=[
                     [0, 0, 0.5, 0.1, 0.01, 0.01, 0, 0, 0],
                     [60, 100, 0.5, 0.5, 0.01, 0.01, 0, 0, 0],
                     [60, 500, 1.0, 1.0, 0.01, 0.01, 0, 0, 0],
-                ],
-                id="equal-time",
-            ),
-        ],
-    )
-    def test_non_monotonic_raises(self, make_fire, data_table):
-        """Non-strictly-increasing TIME raises ValueError."""
-        with pytest.raises(
-            ValueError, match="TIME values in data_table must be strictly"
-        ):
-            make_fire(data_table=data_table)
+                ]
+            )
+        assert [row[0] for row in fire.data_table] == [0, 60, 60]
 
     def test_single_row_passes(self, make_fire):
         """Single row has no pairs to compare — must not raise."""
@@ -942,9 +937,7 @@ class TestFireDataTableMonotonicity:
     def test_setter_non_monotonic_raises(self, make_fire):
         """Setting data_table with non-monotonic TIME via setter raises ValueError."""
         fire = make_fire()
-        with pytest.raises(
-            ValueError, match="TIME values in data_table must be strictly"
-        ):
+        with pytest.raises(ValueError, match="TIME values in data_table must not"):
             fire.data_table = [
                 [0, 0, 0.5, 0.1, 0.01, 0.01, 0, 0, 0],
                 [60, 100, 0.5, 0.5, 0.01, 0.01, 0, 0, 0],
