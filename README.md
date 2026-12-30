@@ -132,6 +132,7 @@ PyCFAST requires **Python 3.11 or later** *and* a working installation of **[CFA
 |---|---|---|---|
 | 0.2.2 | ✅ | ✅ | ❌ |
 | 0.3.x | ❌ | ✅ | ⚠️ (beta) |
+| 0.4.x (planned) | ❌ | ✅ | ⚠️ (beta) |
 | 0.5.0 (planned) | ❌ | ❌ | ✅ |
 
 ### Pip or Conda

@@ -21,6 +21,10 @@ not CFAST's fire physics. Versions below **7.7.4** might work but are not guaran
      - ❌
      - ✅
      - ⚠️ (beta)
+   * - 0.4.x (planned)
+     - ❌
+     - ✅
+     - ⚠️ (beta)
    * - 0.5.0 (planned)
      - ❌
      - ❌
