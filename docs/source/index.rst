@@ -68,7 +68,7 @@ compartment as a pandas DataFrame:
 .. code-block:: pycon
 
     >>> list(results)
-    ['compartments', 'devices', 'masses', 'vents', 'walls', 'zone']
+    ['compartments', 'devices', 'masses', 'vents', 'walls', 'zone', 'diagnostics']
 
     >>> results["compartments"]
        Time   ULT_1  LLT_1  HGT_1  VOL_1  PRS_1  ...

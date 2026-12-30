@@ -428,7 +428,7 @@ class CFASTModel:
                * - ``'zone'``
                  - Zone-specific data.
                * - ``'diagnostics'``
-                 - Diagnostic information (only present if the input file contains ``&DIAG``).
+                 - Diagnostic information (``None`` unless the input file contains ``&DIAG``).
 
             If CFAST execution exceeds ``timeout``, the partial output CSV
             files produced so far are read and returned. Any individual value may be

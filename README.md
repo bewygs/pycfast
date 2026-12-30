@@ -100,7 +100,7 @@ Then you can run the model and obtain results as pandas DataFrames:
 ```python
 results = model.run()
 # results is a dict of pandas DataFrames
-# Available keys: compartments, devices, masses, vents, walls, zone
+# Available keys: compartments, devices, masses, vents, walls, zone, diagnostics
 
 results["compartments"].head()
 #   Time    ULT_1   LLT_1   HGT_1  VOL_1  PRS_1  ...
