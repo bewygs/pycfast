@@ -17,6 +17,7 @@ on:
       - 'pyproject.toml'
       - 'uv.lock'
       - '.github/workflows/docs.yml'
+      - '.github/actions/setup-cfast/**'
 
   pull_request:
     branches: [main]
@@ -28,6 +29,7 @@ on:
       - 'pyproject.toml'
       - 'uv.lock'
       - '.github/workflows/docs.yml'
+      - '.github/actions/setup-cfast/**'
 
 permissions:
   contents: read

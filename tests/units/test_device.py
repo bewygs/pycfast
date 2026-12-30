@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import numpy as np
 import pytest
 
 from pycfast.device import Device
@@ -208,6 +209,21 @@ class TestDevice:
         }
         assert Device.VALID_SURFACE_ORIENTATIONS == expected
 
+    def test_numpy_location_and_normal(self):
+        """Test that NumPy locations and normals are written as plain numbers."""
+        vector = np.array([0.1, 0.0, 1.0], dtype=np.float32)
+        device = Device(
+            id="DEV1",
+            comp_id="ROOM1",
+            location=vector,  # type: ignore[arg-type]
+            type="PLATE",
+            material_id="STEEL",
+            normal=vector,  # type: ignore[arg-type]
+        )
+        result = device.to_input_string()
+        assert "LOCATION = 0.1, 0.0, 1.0 " in result
+        assert "NORMAL = 0.1, 0.0, 1.0 " in result
+
     def test_init_invalid_location_type(self):
         """Test that non-numeric location values raise TypeError."""
         with pytest.raises(TypeError, match="location coordinates must be numbers"):
@@ -246,8 +262,10 @@ class TestDevice:
             normal=[0, 0, -1],
             # temperature_depth not specified, should use default
         )
-        # Should use default value of 0.5
-        assert device.temperature_depth == 0.5
+        # Same defaults as CFAST
+        assert "TEMPERATURE_DEPTH = 0.5 DEPTH_UNITS = 'FRACTION'" in (
+            device.to_input_string()
+        )
 
     def test_init_target_both_normal_and_orientation(self):
         """Test that target initialization fails with both normal and surface_orientation."""
@@ -289,6 +307,18 @@ class TestDevice:
                 temperature_depth=0.0005,
             )
 
+    def test_init_target_zero_normal(self):
+        """Test that a null normal vector is rejected."""
+        with pytest.raises(ValueError, match="normal can't be"):
+            Device.create_target(
+                id="T1",
+                comp_id="ROOM1",
+                location=[1, 1, 0],
+                type="PLATE",
+                material_id="STEEL",
+                normal=[0, 0, 0],
+            )
+
     def test_init_target_non_numeric_normal(self):
         """Test that a non-numeric normal component raises TypeError."""
         with pytest.raises(TypeError, match="normal components must be numbers"):
@@ -316,9 +346,22 @@ class TestDevice:
                 temperature_depth=1.5,
             )
 
+    def test_invalid_depth_units(self):
+        """Test that a unit CFAST would read as meters fails."""
+        with pytest.raises(ValueError, match="must be 'FRACTION' or 'M'"):
+            Device(
+                id="TARGET1",
+                comp_id="ROOM1",
+                location=[1.0, 2.0, 1.5],
+                type="PLATE",
+                material_id="STEEL",
+                normal=[0, 0, -1],
+                depth_units="fraction",
+            )
+
     def test_init_invalid_temperature_depth_meters(self):
-        """Test that temperature_depth <= 0 fails when depth_units='M'."""
-        with pytest.raises(ValueError, match=r"must be > 0 when depth_units='M'"):
+        """Test that temperature_depth < 0 fails when depth_units='M'."""
+        with pytest.raises(ValueError, match=r"must be >= 0 when depth_units='M'"):
             Device(
                 id="TARGET1",
                 comp_id="ROOM1",
@@ -330,8 +373,9 @@ class TestDevice:
                 temperature_depth=-0.1,
             )
 
-    def test_init_temperature_depth_meters_above_one(self):
-        """Test that temperature_depth > 1 is valid when depth_units='M'."""
+    @pytest.mark.parametrize("depth", [0, 1.5])
+    def test_init_valid_temperature_depth_meters(self, depth: float):
+        """Test that 0 (front surface) and more than 1 are valid in meters."""
         device = Device(
             id="TARGET1",
             comp_id="ROOM1",
@@ -340,9 +384,9 @@ class TestDevice:
             material_id="STEEL",
             normal=[0, 0, -1],
             depth_units="M",
-            temperature_depth=1.5,
+            temperature_depth=depth,
         )
-        assert device.temperature_depth == 1.5
+        assert device.temperature_depth == depth
 
     @pytest.mark.parametrize(
         ("device_type", "extra_kwargs"),
@@ -421,6 +465,17 @@ class TestDevice:
                 location=[2.0, 2.0, 2.3],
                 type="SMOKE_DETECTOR",
                 obscuration=-5.0,  # Invalid obscuration
+            )
+
+    def test_init_smoke_detector_with_setpoint(self):
+        """Test that a setpoint is rejected for a smoke detector."""
+        with pytest.raises(ValueError, match="set obscuration instead"):
+            Device(
+                id="SD1",
+                comp_id="ROOM1",
+                location=[2.0, 2.0, 2.3],
+                type="SMOKE_DETECTOR",
+                setpoint=3,
             )
 
     def test_init_heat_detector_missing_parameters(self):
@@ -753,7 +808,7 @@ class TestDevice:
         assert "in 'LIVING_ROOM'" in str_repr
         assert "at (1.0, 2.0, 1.5)" in str_repr
         assert "material: STEEL" in str_repr
-        assert "depth: 0.001m" in str_repr
+        assert "depth: 0.001 (fraction)" in str_repr
         assert "thickness: 0.002m" in str_repr
 
     def test_str_heat_detector(self):

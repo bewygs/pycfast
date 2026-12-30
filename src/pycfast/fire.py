@@ -27,6 +27,9 @@ class _Unset:
 # Typed Any so the float-typed chemistry parameters can default to it.
 _UNSET: Any = _Unset()
 
+# mxpts in the CFAST source. The user's guide says 199, but CFAST reads 200 correctly.
+_MAX_POINTS = 200
+
 
 class FireDefinition(CFASTComponent):
     """
@@ -73,7 +76,7 @@ class FireDefinition(CFASTComponent):
         Time-dependent fire properties with columns for TIME, HRR, HEIGHT, AREA,
         CO_YIELD, SOOT_YIELD, HCN_YIELD, HCL_YIELD, TRACE_YIELD. Properties are linearly
         interpolated between specified points. Defaults to ``DEFAULT_DATA_TABLE``
-        (a single all-zero row) when not provided.
+        (a single all-zero row) when not provided. CFAST reads at most 200 points.
 
         .. list-table::
            :header-rows: 1
@@ -94,7 +97,7 @@ class FireDefinition(CFASTComponent):
            * - 2
              - ``HEIGHT``
              - m
-             - Flame height
+             - Height of the base of the fire
            * - 3
              - ``AREA``
              - m²
@@ -121,8 +124,10 @@ class FireDefinition(CFASTComponent):
              - Trace species yield
 
         If a dict is used, keys must match column names from ``LABELS`` and values
-        can be either a list of floats (one per timestep) or a scalar float (repeated for
+        can be a list or array of floats (one per timestep) or a scalar float (repeated for
         all timesteps). All list-valued columns must have the same length.
+        If a DataFrame is used, column names must match ``LABELS``, in any order. A
+        DataFrame without column names (columns 0 to 8) is read by position.
 
     Examples
     --------
@@ -191,13 +196,15 @@ class FireDefinition(CFASTComponent):
         ------
         ValueError
             If ``heat_of_combustion`` is not positive, an atomic count is negative,
-            or the ``TIME`` column is not strictly increasing.
+            the data table has more points than CFAST can read, or the ``TIME``
+            column decreases.
 
         Warns
         -----
         UserWarning
-            If carbon and hydrogen are both 0 (no hydrocarbon fuel), or if
-            ``radiative_fraction`` is outside ``[0, 1]``.
+            If carbon and hydrogen are both 0 (no hydrocarbon fuel), if
+            ``radiative_fraction`` is outside ``[0, 1]``, or if two rows of the data
+            table have the same ``TIME``.
         """
         if self.heat_of_combustion <= 0:
             raise ValueError(
@@ -231,14 +238,30 @@ class FireDefinition(CFASTComponent):
                 stacklevel=2,
             )
 
+        if len(self._data_table) > _MAX_POINTS:
+            raise ValueError(
+                f"FireDefinition '{self.fire_id}': data_table has "
+                f"{len(self._data_table)} points, but CFAST reads at most "
+                f"{_MAX_POINTS}. Resample the curve to {_MAX_POINTS} points or fewer."
+            )
+
         if self._data_table:
             time_values = [row[0] for row in self._data_table]
             if any(
-                t1 >= t2 for t1, t2 in zip(time_values, time_values[1:], strict=False)
+                t1 > t2 for t1, t2 in zip(time_values, time_values[1:], strict=False)
             ):
                 raise ValueError(
                     f"FireDefinition '{self.fire_id}': TIME values in data_table must "
-                    f"be strictly monotonically increasing. Got: {time_values}"
+                    f"not decrease. Got: {time_values}"
+                )
+            # CFAST 7 can then divide by zero when it interpolates the curve
+            if len(set(time_values)) < len(time_values):
+                warnings.warn(
+                    f"FireDefinition '{self.fire_id}': two rows of data_table have the "
+                    "same TIME, CFAST can crash when there are several fires. Remove "
+                    "the row if it is repeated, or shift its TIME.",
+                    UserWarning,
+                    stacklevel=2,
                 )
 
     @property
@@ -398,10 +421,13 @@ class FireDefinition(CFASTComponent):
             return self._process_dict_data_table(data_table)
 
         if isinstance(data_table, pd.DataFrame):
-            if list(data_table.columns) == self.LABELS:
+            names = [str(name) for name in data_table.columns]
+            if names == [str(i) for i in range(len(self.LABELS))]:
                 array_data = data_table.values
-            elif data_table.shape[1] == len(self.LABELS):
-                array_data = data_table.values
+            elif len(names) == len(self.LABELS):
+                return self._process_dict_data_table(
+                    {str(name): column.tolist() for name, column in data_table.items()}
+                )
             else:
                 raise ValueError(
                     f"DataFrame must have {len(self.LABELS)} columns. "
@@ -419,8 +445,6 @@ class FireDefinition(CFASTComponent):
             array_data = data_table
 
         elif isinstance(data_table, list):
-            if not data_table or len(data_table) < 1:
-                raise ValueError("data_table must contain at least one row.")
             array_data = np.array(data_table)
 
         else:
@@ -428,6 +452,12 @@ class FireDefinition(CFASTComponent):
                 "data_table must be a list of lists, dict, NumPy array, "
                 "pandas DataFrame, or None."
             )
+
+        if len(array_data) == 0:
+            raise ValueError("data_table must contain at least one row.")
+
+        if array_data.ndim != 2:
+            raise ValueError("data_table must be a list of rows, one per time step.")
 
         if array_data.shape[1] != len(self.LABELS):
             raise ValueError(
@@ -445,9 +475,7 @@ class FireDefinition(CFASTComponent):
         result: list[list[float]] = array_data.tolist()
         return result
 
-    def _process_dict_data_table(
-        self, data_table: dict[str, list[float] | float]
-    ) -> list[list[float]]:
+    def _process_dict_data_table(self, data_table: dict[str, Any]) -> list[list[float]]:
         """
         Convert a dict-format data_table to the standard list-of-lists format.
 
@@ -462,6 +490,11 @@ class FireDefinition(CFASTComponent):
         list[list[float]]
             Data table as a list of lists.
         """
+        data_table = {
+            key: list(value) if np.ndim(value) == 1 else value
+            for key, value in data_table.items()
+        }
+
         invalid_keys = set(data_table.keys()) - set(self.LABELS)
         if invalid_keys:
             raise ValueError(
@@ -561,11 +594,12 @@ class Fire(CFASTComponent):
         from the definition).
     location : tuple[float, float]
         Position of the center of the base of the fire relative to the front left corner
-        of the compartment. Format: (x, y). Default units: m, default value: compartment center.
+        of the compartment. Negative values are relative to the rear right corner.
+        Format: (x, y). Default units: m.
     ignition_criterion : str, optional
         The time of ignition can be controlled by a user-specified time, or by a
         user-specified target's surface temperature or incident heat flux.
-        Options: "TIME", "TEMPERATURE", "FLUX".
+        Options: "TIME", "TEMPERATURE", "FLUX". Default value: "TIME".
     set_point : float, optional
         The critical value at which ignition will occur. If it is less than or equal
         to zero, the default value of zero is taken. Can be a time (s), temperature (°C),
@@ -599,7 +633,7 @@ class Fire(CFASTComponent):
         Time-dependent fire properties with columns for TIME, HRR, HEIGHT, AREA,
         CO_YIELD, SOOT_YIELD, HCN_YIELD, HCL_YIELD, TRACE_YIELD. Properties are linearly
         interpolated between specified points. Defaults to ``DEFAULT_DATA_TABLE``
-        (a single all-zero row) when not provided.
+        (a single all-zero row) when not provided. CFAST reads at most 200 points.
 
         .. list-table::
            :header-rows: 1
@@ -620,7 +654,7 @@ class Fire(CFASTComponent):
            * - 2
              - ``HEIGHT``
              - m
-             - Flame height
+             - Height of the base of the fire
            * - 3
              - ``AREA``
              - m²
@@ -647,8 +681,10 @@ class Fire(CFASTComponent):
              - Trace species yield
 
         If a dict is used, keys must match column names from ``LABELS`` and values
-        can be either a list of floats (one per timestep) or a scalar float (repeated for
+        can be a list or array of floats (one per timestep) or a scalar float (repeated for
         all timesteps). All list-valued columns must have the same length.
+        If a DataFrame is used, column names must match ``LABELS``, in any order. A
+        DataFrame without column names (columns 0 to 8) is read by position.
     definition : FireDefinition, optional
         An explicit fire definition to reference. Mutually exclusive with the chemistry
         arguments (``carbon`` … ``data_table``) and ``fire_id``. Use this to share a
@@ -661,7 +697,7 @@ class Fire(CFASTComponent):
     >>> fire_data = [
     ...     [0, 0, 0.5, 0.1, 0.01, 0.01, 0, 0, 0],      # t=0s, no heat release
     ...     [60, 100, 0.5, 0.5, 0.01, 0.01, 0, 0, 0],   # t=60s, 100 kW
-    ...     [300, 500, 1.0, 1.0, 0.01, 0.01, 0, 0, 0]   # t=300s, 500 kW peak
+    ...     [300, 500, 0.5, 1.0, 0.01, 0.01, 0, 0, 0]   # t=300s, 500 kW peak
     ... ]
     >>> fire = Fire(
     ...     id="FIRE1",
@@ -679,7 +715,7 @@ class Fire(CFASTComponent):
     >>> fire_data_dict = {
     ...     "TIME": [0, 60, 300],
     ...     "HRR": [0, 100, 500],
-    ...     "HEIGHT": [0.5, 0.5, 1.0],
+    ...     "HEIGHT": 0.5,
     ...     "AREA": [0.1, 0.5, 1.0],
     ...     "CO_YIELD": 0.01,
     ...     "SOOT_YIELD": 0.01,
@@ -704,7 +740,7 @@ class Fire(CFASTComponent):
     >>> fire_data_df = pd.DataFrame({
     ...     "TIME": [0, 60, 300],
     ...     "HRR": [0, 100, 500],
-    ...     "HEIGHT": [0.5, 0.5, 1.0],
+    ...     "HEIGHT": [0.5, 0.5, 0.5],
     ...     "AREA": [0.1, 0.5, 1.0],
     ...     "CO_YIELD": [0.01, 0.01, 0.01],
     ...     "SOOT_YIELD": [0.01, 0.01, 0.01],
@@ -722,8 +758,6 @@ class Fire(CFASTComponent):
     ...     radiative_fraction=0.35,
     ...     data_table=fire_data_df
     ... )
-
-    The LABELS for the data table are fixed and must be in the following order below:
 
     """
 
@@ -832,6 +866,11 @@ class Fire(CFASTComponent):
                     f"Fire '{self.id}': device_id must be specified when "
                     f"ignition_criterion is '{self.ignition_criterion}'."
                 )
+        elif self.device_id is not None:
+            raise ValueError(
+                f"Fire '{self.id}': device_id requires ignition_criterion "
+                "'TEMPERATURE' or 'FLUX'."
+            )
 
         if len(self.location) != 2:
             raise ValueError(
@@ -964,12 +1003,10 @@ class Fire(CFASTComponent):
         details = []
 
         if peak_hrr > 0:
-            if peak_hrr >= 1000000:  # >= 1 MW
-                details.append(f"peak: {peak_hrr / 1000000:.1f} MW")
-            elif peak_hrr >= 1000:  # >= 1 kW
-                details.append(f"peak: {peak_hrr / 1000:.0f} kW")
+            if peak_hrr >= 1000:
+                details.append(f"peak: {peak_hrr / 1000:.1f} MW")
             else:
-                details.append(f"peak: {peak_hrr:.0f} W")
+                details.append(f"peak: {peak_hrr:g} kW")
 
         if duration > 0:
             if duration >= 3600:  # >= 1 hour
@@ -979,7 +1016,7 @@ class Fire(CFASTComponent):
             else:
                 details.append(f"duration: {duration:.0f}s")
 
-        details.append(f"χr: {self.radiative_fraction}")
+        details.append(f"radiative fraction: {self.radiative_fraction}")
 
         details_str = f" ({', '.join(details)})" if details else ""
 
@@ -1007,10 +1044,14 @@ class Fire(CFASTComponent):
         fire_rec.add_field("FIRE_ID", self.fire_id)
         fire_rec.add_list_field("LOCATION", self.location)
 
-        if self.ignition_criterion is not None:
-            fire_rec.add_field("IGNITION_CRITERION", self.ignition_criterion)
+        criterion = self.ignition_criterion
+        # CFAST uses TIME when IGNITION_CRITERION is missing
+        if criterion is None and self.set_point is not None:
+            criterion = "TIME"
+        if criterion is not None:
+            fire_rec.add_field("IGNITION_CRITERION", criterion)
             fire_rec.add_numeric_field("SETPOINT", self.set_point)
-            if self.ignition_criterion in {"TEMPERATURE", "FLUX"}:
+            if criterion in {"TEMPERATURE", "FLUX"}:
                 fire_rec.add_field("DEVC_ID", self.device_id)
 
         return fire_rec.build()

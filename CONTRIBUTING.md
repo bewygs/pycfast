@@ -98,6 +98,8 @@ REL: release commit (version bump, changelog update, etc.)
 chore: Other maintenance
 ```
 
+Use the imperative mood ("add", not "added"), no period at the end, and ideally fewer than 50 characters. Reference related issues when relevant. For a breaking change, add `!` after the type (`FEAT!: ...`) and a `BREAKING CHANGE:` footer that describes it.
+
 4. **Commit and push**
    ```bash
    git add .

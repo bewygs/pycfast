@@ -9,7 +9,7 @@ the CFAST simulation.
 from __future__ import annotations
 
 from ._base_component import CFASTComponent
-from .utils.namelist import NamelistRecord
+from .utils.namelist import INT_TYPES, NamelistRecord
 
 
 def _as_list(val: str | float | list | None) -> list:
@@ -95,10 +95,12 @@ class Compartment(CFASTComponent):
         with a different empirical correlation that results in a somewhat higher temperature near
         the ceiling. This will impact, for example, detectors, sprinkler, and targets near the
         ceiling in corridors.
-    leak_area_ratio : tuple[float, float], optional
+    leak_area_ratio : tuple[float, float] or tuple[float, float, float], optional
         CFAST can automatically calculate leakage between one or more compartments and the outdoors.
-        Leakage is specified as a leakage area per unit wall area and/or per unit floor area.
-        Format: (Wall Leakage, Floor Leakage). Default units: m²/m².
+        Leakage is specified as a leakage area per unit wall, floor and ceiling area.
+        Format: (Wall Leakage, Floor Leakage) or (Wall Leakage, Floor Leakage, Ceiling
+        Leakage). The ceiling value requires CFAST 8, CFAST 7 does not support it.
+        Default units: m²/m².
     cross_sect_areas : list[float], optional
         Cross-sectional area at the corresponding height for variable cross-sectional area
         compartments. Used for defining compartment properties for spaces which are not
@@ -113,6 +115,11 @@ class Compartment(CFASTComponent):
         evaluated at each grid location whenever a Smokeview output is written.
         The default is appropriate for most simulations. Default units: n/a,
         default value: (50, 50, 50).
+    flow_coefficient : float, optional
+        Flow coefficient derived from a blower door test. It is not a dimensionless
+        orifice coefficient. If the value is greater than zero, it overrides
+        ``leak_area_ratio``. Only used by CFAST 8, CFAST 7 ignores it.
+        Default units: (m³/s)/Pa^(1/2), default value: None.
 
     Notes
     -----
@@ -164,10 +171,11 @@ class Compartment(CFASTComponent):
         origin_z: float | None = 0,
         shaft: bool | None = None,
         hall: bool | None = None,
-        leak_area_ratio: tuple[float, float] | None = None,  # (wall_leak, floor_leak)
+        leak_area_ratio: tuple[float, float] | tuple[float, float, float] | None = None,
         cross_sect_areas: list[float] | None = None,
         cross_sect_heights: list[float] | None = None,
         grid: tuple[int, int, int] = (50, 50, 50),
+        flow_coefficient: float | None = None,
     ):
         self.id = id
         self.width = width
@@ -188,6 +196,7 @@ class Compartment(CFASTComponent):
         self.cross_sect_areas = cross_sect_areas
         self.cross_sect_heights = cross_sect_heights
         self.grid = grid
+        self.flow_coefficient = flow_coefficient
 
         self._validate()
         self._initialized = True
@@ -199,11 +208,18 @@ class Compartment(CFASTComponent):
         ------
         TypeError
             If leak_area_ratio, cross_sect_areas, cross_sect_heights or grid
-            are not of the expected sequence type, or if a grid value is not
-            an int.
+            are not of the expected sequence type, if a grid value is not
+            an int, or if shaft or hall is not a bool.
         ValueError
             If any attribute violates the constraints.
         """
+        for param, flag in (("shaft", self.shaft), ("hall", self.hall)):
+            if flag is not None and not isinstance(flag, bool):
+                raise TypeError(
+                    f"Compartment '{self.id}': {param} must be a bool, "
+                    f"got {type(flag).__name__}."
+                )
+
         if self.shaft is True and self.hall is True:
             raise ValueError(
                 f"Compartment '{self.id}': shaft and hall cannot both be True."
@@ -214,7 +230,7 @@ class Compartment(CFASTComponent):
         ):
             raise TypeError(
                 f"Compartment '{self.id}': leak_area_ratio must be a sequence of "
-                f"two values, got {type(self.leak_area_ratio).__name__}."
+                f"two or three values, got {type(self.leak_area_ratio).__name__}."
             )
 
         for param, list_val in (
@@ -248,10 +264,10 @@ class Compartment(CFASTComponent):
                         "They must have the same length."
                     )
 
-        if self.leak_area_ratio is not None and len(self.leak_area_ratio) != 2:
+        if self.leak_area_ratio is not None and len(self.leak_area_ratio) not in (2, 3):
             raise ValueError(
-                f"Compartment '{self.id}': leak_area_ratio must contain exactly 2 values "
-                "(wall_leak, floor_leak)"
+                f"Compartment '{self.id}': leak_area_ratio must contain 2 or 3 values "
+                "(wall_leak, floor_leak[, ceiling_leak])"
             )
 
         if (self.cross_sect_areas is None) != (self.cross_sect_heights is None):
@@ -265,6 +281,11 @@ class Compartment(CFASTComponent):
                 raise ValueError(
                     f"Compartment '{self.id}': cross_sect_areas and cross_sect_heights "
                     "must have the same length"
+                )
+            if self.cross_sect_heights != sorted(self.cross_sect_heights):
+                raise ValueError(
+                    f"Compartment '{self.id}': cross_sect_heights must be in "
+                    f"ascending order, got {self.cross_sect_heights}."
                 )
 
         for dim, val in (
@@ -304,7 +325,7 @@ class Compartment(CFASTComponent):
             ("grid_y", self.grid[1]),
             ("grid_z", self.grid[2]),
         ):
-            if not isinstance(val, int):
+            if not isinstance(val, INT_TYPES):
                 raise TypeError(
                     f"Compartment '{self.id}': {g} must be an int, "
                     f"got {type(val).__name__}."
@@ -429,5 +450,6 @@ class Compartment(CFASTComponent):
 
         rec.add_list_field("GRID", self.grid)
         rec.add_list_field("LEAK_AREA_RATIO", self.leak_area_ratio)
+        rec.add_field("FLOW_COEFFICIENT", self.flow_coefficient)
 
         return rec.build()

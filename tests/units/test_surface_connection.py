@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import numpy as np
 import pytest
 
 from pycfast.surface_connection import SurfaceConnection
@@ -14,7 +15,7 @@ class TestSurfaceConnection:
 
     def test_init_emits_deprecation_warning(self) -> None:
         """Test the FutureWarning and that it points at the caller's code."""
-        with pytest.warns(FutureWarning, match="removed in PyCFAST 0.4.0") as record:
+        with pytest.warns(FutureWarning, match="removed in PyCFAST 0.5.0") as record:
             SurfaceConnection.wall_connection("ROOM1", "ROOM2", 0.5)
         assert record[0].filename == __file__
 
@@ -93,6 +94,11 @@ class TestSurfaceConnection:
         """Test that WALL connection fails without a fraction value."""
         with pytest.raises(ValueError, match="WALL connection requires a fraction"):
             SurfaceConnection(conn_type="WALL", comp_id="ROOM1", comp_ids="ROOM2")
+
+    def test_init_wall_numpy_fraction(self):
+        """Test that a NumPy fraction is accepted."""
+        conn = SurfaceConnection.wall_connection("ROOM1", "ROOM2", np.float32(0.25))
+        assert "F = 0.25 " in conn.to_input_string()
 
     def test_init_wall_fraction_not_numeric(self):
         """Test that WALL connection fails when fraction is not numeric."""

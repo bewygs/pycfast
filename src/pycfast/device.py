@@ -10,7 +10,7 @@ from __future__ import annotations
 import warnings
 
 from ._base_component import CFASTComponent
-from .utils.namelist import NamelistRecord
+from .utils.namelist import NUMBER_TYPES, NamelistRecord
 
 
 class Device(CFASTComponent):
@@ -47,7 +47,8 @@ class Device(CFASTComponent):
     location : tuple[float, float, float]
         Position of the device as distances from the compartment walls and floor.
         Format: (x, y, z) where x is distance from left wall, y is distance from
-        front wall, z is height above floor. Default units: m.
+        front wall, z is height above floor. Negative values are distances from the
+        right wall, the rear wall and the ceiling. Default units: m.
     type : str
         Type of device. Options: "PLATE", "CYLINDER" (targets), "HEAT_DETECTOR",
         "SMOKE_DETECTOR", "SPRINKLER" (detectors).
@@ -66,6 +67,7 @@ class Device(CFASTComponent):
     thickness : float, optional
         Thickness of the target material. If not specified, will use value from
         the material definition.
+        For a cylinder, this is the diameter (the radius in CFAST 8).
     temperature_depth : float
         For each target, CFAST calculates the internal temperature at a number of
         node points within the target. By default, the reported internal temperature
@@ -75,10 +77,12 @@ class Device(CFASTComponent):
         material (default, unitless, default value: 0.5), or an absolute depth in
         meters from the front surface when ``depth_units='M'``.
     depth_units : str
-        Units for depth measurement. Default: "M" for meters.
+        Units for depth measurement. Must be "FRACTION" or "M" (meters), in upper
+        case. Default value: "FRACTION".
     setpoint : float, optional
         Temperature at or above which the detector link activates.
         Required for HEAT_DETECTOR and SPRINKLER. Default units: °C.
+        Not allowed for SMOKE_DETECTOR, use ``obscuration`` instead.
     rti : float, optional
         The Response Time Index (RTI) for the sprinkler or detection device.
         Required for HEAT_DETECTOR and SPRINKLER. Default units: (m·s)^(1/2).
@@ -108,6 +112,7 @@ class Device(CFASTComponent):
         If spray_density is negative.
         If both normal and surface_orientation are specified or both are None.
         If normal vector does not contain exactly 3 values.
+        If depth_units of a target is not "FRACTION" or "M".
         If unknown device type is specified.
 
     Examples
@@ -199,7 +204,7 @@ class Device(CFASTComponent):
         normal: tuple[float, float, float] | None = None,
         thickness: float | None = None,
         temperature_depth: float = 0.5,
-        depth_units: str = "M",
+        depth_units: str = "FRACTION",
         setpoint: float | None = None,
         rti: float | None = None,
         obscuration: float = 23.93,
@@ -261,7 +266,10 @@ class Device(CFASTComponent):
 
         if self.type in {"PLATE", "CYLINDER"}:
             device_info = f"Target '{self.id}' ({self.type})"
-            details = f"material: {self.material_id}, depth: {self.temperature_depth}m"
+            unit = " (fraction)" if self.depth_units == "FRACTION" else "m"
+            details = (
+                f"material: {self.material_id}, depth: {self.temperature_depth}{unit}"
+            )
             if self.thickness:
                 details += f", thickness: {self.thickness}m"
         else:  # Detectors
@@ -320,7 +328,7 @@ class Device(CFASTComponent):
             raise ValueError(
                 "location must be a sequence of 3 numbers representing (x, y, z) position."
             )
-        if not all(isinstance(coord, int | float) for coord in self.location):
+        if not all(isinstance(coord, NUMBER_TYPES) for coord in self.location):
             raise TypeError(
                 f"Device '{self.id}': location coordinates must be numbers "
                 "(int or float)."
@@ -350,23 +358,32 @@ class Device(CFASTComponent):
                     raise ValueError(
                         "normal must be a sequence of 3 numbers representing (nx, ny, nz)."
                     )
-                if not all(isinstance(n, int | float) for n in self.normal):
+                if not all(isinstance(n, NUMBER_TYPES) for n in self.normal):
                     raise TypeError(
                         f"Device '{self.id}': normal components must be numbers "
                         "(int or float)."
                     )
+                if not any(self.normal):
+                    raise ValueError(f"Device '{self.id}': normal can't be (0, 0, 0).")
+
+            # CFAST reads any other value as meters but we enforce explicit units for clarity
+            if self.depth_units not in {"FRACTION", "M"}:
+                raise ValueError(
+                    f"Target '{self.id}': depth_units must be 'FRACTION' or 'M', "
+                    f"got {self.depth_units!r}."
+                )
 
             if self.temperature_depth is not None:
                 if self.depth_units == "M":
-                    if self.temperature_depth <= 0.0:
+                    if self.temperature_depth < 0.0:
                         raise ValueError(
-                            f"Target '{self.id}': temperature_depth={self.temperature_depth} must be > 0 when depth_units='M'."
+                            f"Target '{self.id}': temperature_depth={self.temperature_depth} must be >= 0 when depth_units='M'."
                         )
                 elif not 0.0 <= self.temperature_depth <= 1.0:
                     raise ValueError(
                         f"Target '{self.id}': temperature_depth={self.temperature_depth} must be in [0, 1] when depth_units is not 'M'."
                     )
-                # upper bound (< material thickness) is checked in CFASTModel._validate_dependencies
+                # upper bound (target thickness) is checked in CFASTModel._validate_dependencies
 
         elif self.type in detector_types:
             if self.type == "HEAT_DETECTOR":
@@ -404,6 +421,11 @@ class Device(CFASTComponent):
                         f"SPRINKLER '{self.id}': spray_density must be >= 0, got {self.spray_density}."
                     )
             elif self.type == "SMOKE_DETECTOR":
+                if self.setpoint is not None:
+                    raise ValueError(
+                        f"SMOKE_DETECTOR '{self.id}': setpoint is not used, "
+                        "set obscuration instead."
+                    )
                 if not 0.0 <= self.obscuration <= 100.0:
                     warnings.warn(
                         f"SMOKE_DETECTOR '{self.id}': obscuration={self.obscuration} is outside [0, 100] %/m. "
@@ -489,7 +511,7 @@ class Device(CFASTComponent):
         thickness: float | None = None,
         surface_orientation: str | None = None,
         normal: tuple[float, float, float] | None = None,
-        depth_units: str = "M",
+        depth_units: str = "FRACTION",
         adiabatic: bool = False,
         convection_coefficients: tuple[float, float] | None = None,
     ) -> Device:
@@ -504,7 +526,7 @@ class Device(CFASTComponent):
             Compartment ID
         location: tuple[float, float, float]
             (x, y, z) position
-        target_type: str
+        type: str
             "PLATE" or "CYLINDER"
         material_id: str
             Material identifier
@@ -515,9 +537,9 @@ class Device(CFASTComponent):
         thickness: float | None
             Target thickness in meters
         temperature_depth: float
-            Temperature measurement depth in meters
+            Temperature measurement depth, defaults to 0.5 (center of the target)
         depth_units: str
-            Depth units, defaults to "M"
+            "FRACTION" or "M", defaults to "FRACTION"
 
         Returns
         -------

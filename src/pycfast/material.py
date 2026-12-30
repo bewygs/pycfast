@@ -21,13 +21,14 @@ class Material(CFASTComponent):
     Thus, the user needs to define materials for use within a specific simulation. These may
     be from other simulations or input directly from reference sources or test results.
     The thermophysical properties are specified at one condition of temperature, humidity, etc.
-    Only a single layer per boundary is allowed (some previous versions allowed up to three).
+    A compartment surface can use up to three materials, one per layer.
 
     Parameters
     ----------
     id : str
-        A unique identifier for the material, up to 64 characters. It is used in
-        other CFAST inputs to identify the particular material referenced.
+        A unique identifier for the material, up to 64 characters, or 16 if a target
+        uses it. It is used in other CFAST inputs to identify the particular material
+        referenced.
     material : str
         A descriptive name for the material.
     conductivity : float
@@ -147,8 +148,8 @@ class Material(CFASTComponent):
         """Return a user-friendly string representation of the Material."""
         return (
             f"Material '{self.id}' ({self.material}): "
-            f"k={self.conductivity}, ρ={self.density}, c={self.specific_heat}, "
-            f"t={self.thickness}, ε={self.emissivity}"
+            f"k={self.conductivity}, rho={self.density}, c={self.specific_heat}, "
+            f"t={self.thickness}, eps={self.emissivity}"
         )
 
     def to_input_string(self) -> str:

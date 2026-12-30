@@ -22,12 +22,14 @@ classifiers = [
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
     "Operating System :: Microsoft :: Windows",
     "Operating System :: POSIX",
     "Operating System :: Unix",
 ]
 dependencies = [
     "f90nml>=1.4.5",
+    "numpy>=1.23.2",
     "pandas>=2.0.0",
 ]
 
@@ -39,6 +41,9 @@ Issues = "https://github.com/bewygs/pycfast/issues"
 Changelog = "https://github.com/bewygs/pycfast/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
+cfast = [
+    "cfast-bin>=7.7.7,<8",
+]
 docs = [
     "pycfast[examples]",
     "ipython>=8.38.0",
@@ -68,11 +73,9 @@ examples = [
     "salib>=1.5.1",
     "scipy>=1.15.3",
     "matplotlib>=3.10.5",
-    "seaborn>=0.13.2",
     "scikit-learn>=1.7.1",
     "dask>=2025.7.0",
     "distributed>=2025.7.0",
-    "torch>=2.8.0",
 ]
 all = [
     "pycfast[docs,dev,examples]",
@@ -91,13 +94,12 @@ source = "vcs"
 [tool.hatch.build.targets.wheel]
 packages = ["src/pycfast"]
 
-[tool.uv.sources]
-torch = [{ index = "pytorch-cpu" }]
-
-[[tool.uv.index]]
-name = "pytorch-cpu"
-url = "https://download.pytorch.org/whl/cpu"
-explicit = true
+[tool.uv]
+# First versions with Python 3.15 wheels. Older Python versions stay on pandas 2.
+constraint-dependencies = [
+    "numpy>=2.5.2; python_version >= '3.15'",
+    "pandas>=3.0.6; python_version >= '3.15'",
+]
 
 [tool.ruff]
 line-length = 88
@@ -206,6 +208,10 @@ warn_unused_ignores = true
 warn_no_return = true
 warn_unreachable = true
 strict_equality = true
+
+[[tool.mypy.overrides]]
+module = "cfast_bin"
+ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
 module = "tests.*"

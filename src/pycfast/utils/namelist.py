@@ -27,8 +27,13 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
+import numpy as np
+
 # Scalar types accepted by the builder.
 _Scalar = str | int | float | bool
+
+INT_TYPES = (int, np.integer)
+NUMBER_TYPES = (int, float, np.integer, np.floating)
 
 
 class NamelistRecord:
@@ -166,7 +171,9 @@ def _format_scalar(value: _Scalar) -> str:
     if isinstance(value, bool):
         return ".TRUE." if value else ".FALSE."
     if isinstance(value, str):
-        return f"'{value}'"
+        # Fortran escapes a quote inside a string by doubling it
+        escaped = value.replace("'", "''")
+        return f"'{escaped}'"
     # int / float – use default str()
     return str(value)
 
@@ -189,7 +196,7 @@ def _coerce_numeric(value: int | float | str) -> int | float:
     ValueError
         If a string value cannot be converted to a number.
     """
-    if isinstance(value, int | float):
+    if not isinstance(value, str):
         return value
     # Try int first, then float.
     try:

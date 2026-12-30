@@ -3,135 +3,120 @@
 03 Generating Data with PyCFAST
 ===============================
 
-This example demonstrates how to use PyCFAST with NumPy to generate simulation data by
-running multiple CFAST fire simulations with varying parameters.
+Run the same model with various fire parameters and compare the results. This kind of parametric
+study shows how much the results depend on inputs that are not well known.
 
-We'll create a simple parametric study by varying fire characteristics and analyze the
-trends in the results.
+Requires: pycfast, matplotlib
 """
 
-# %%
-# Step 1: Import Required Libraries
-# ---------------------------------
-# We'll import:
-#
-# - **NumPy**: For generating parameter ranges and arrays
-# - **Matplotlib**: For visualizing the generated data
-# - **PyCFAST**: For parsing and running CFAST models (see :func:`~pycfast.parsers.parse_cfast_file` and :meth:`~pycfast.CFASTModel.run`)
-
 import os
+from itertools import product
 
 import matplotlib.pyplot as plt
 import numpy as np
+import pandas as pd
 
 from pycfast.parsers import parse_cfast_file
 
 # %%
-# Step 2: Load Base Model
-# -----------------------
-# We start with an existing CFAST model as our template. We'll use
-# `USN_Hawaii_Test_03.in <https://github.com/firemodels/cfast/blob/master/Validation/High_Bay/USN_Hawaii_Test_03.in>`_ input file. This model serves
-# as the foundation that we'll modify systematically to generate our dataset.
+# Load the Model
+# --------------
+# We will use :ref:`PRS_D1.in <input-prs-d1>`, one of the CFAST validation cases [1]_. It describes two rooms connected by a door,
+# with a fire of about 500 kW in the first one.
 
-model = parse_cfast_file("data/USN_Hawaii_Test_03.in")
-
-# %%
-# The parsed model is displayed below.
+model = parse_cfast_file("data/PRS_D1.in")
 
 model.summary()
 
 # %%
-# Step 3: Generate Parameter Combinations
-# ---------------------------------------
-# We use NumPy to create systematic parameter variations. For this study,
-# we'll vary two fire parameters:
-#
-# - **Heat of combustion**: Energy released per unit mass of fuel (affects fire intensity)
-# - **Radiative fraction**: Portion of fire energy released as radiation (affects heat transfer)
+# Choose the Fire Parameters
+# --------------------------
+# We vary the peak heat release rate, which sets the size of the fire, and the radiative
+# fraction, which is the share of the heat emitted as radiation. We run every
+# combination of the two, so that the effect of each one can be seen separately.
 
-n_samples = 10
+peak_hrr_values = np.linspace(100, 500, 5)
+radiative_fraction_values = [0.2, 0.5]
 
-heat_of_combustion_values = np.linspace(15, 5000, n_samples)
-radiative_fraction_values = np.linspace(0.1, 0.9, n_samples)
+parameter_combinations = list(product(peak_hrr_values, radiative_fraction_values))
 
-parameter_combinations = list(
-    zip(heat_of_combustion_values, radiative_fraction_values, strict=False)
-)
+pd.DataFrame(parameter_combinations, columns=["Peak HRR (kW)", "Radiative fraction"])
 
 # %%
-# Step 4: Run simulations with varying parameters
-# -----------------------------------------------
-# Now we'll systematically modify the model parameters and run simulations
-# to generate our dataset. We'll update the fire parameters for each simulation using
-# :meth:`~pycfast.CFASTModel.update_fire_params` and run the model with
-# :meth:`~pycfast.CFASTModel.run`.
+# Run the Simulations
+# -------------------
+# We keep the shape of the original heat release rate curve and scale it to reach each
+# peak. CFAST names its output files after the input file, so each simulation needs its
+# own ``file_name``.
 
-all_runs = []
+fire = model.fires[0]
+fire_table = fire.to_dataframe()
 
-for i, (hoc, rf) in enumerate(parameter_combinations):
-    print(f"Simulation {i + 1}/{len(parameter_combinations)}: hoc={hoc}, rf={rf}")
-
-    temp_model = model.update_fire_params(
-        fire="Hawaii_03_Fire", heat_of_combustion=hoc, radiative_fraction=rf
+results = {}
+for i, (peak_hrr, radiative_fraction) in enumerate(parameter_combinations):
+    scaled_hrr = fire_table["HRR"] * peak_hrr / fire_table["HRR"].max()
+    new_model = model.update_fire_params(
+        fire=fire.id,
+        data_table=fire_table.assign(HRR=scaled_hrr),
+        radiative_fraction=radiative_fraction,
+    )
+    results[peak_hrr, radiative_fraction] = new_model.run(
+        file_name=f"data_gen_sim_{i:03d}.in"
     )
 
-    outputs = temp_model.run(file_name=f"data_gen_sim_{i:03d}.in")
-    all_runs.append(
-        {
-            "simulation_id": i,
-            "hoc": hoc,
-            "rf": rf,
-            "outputs": outputs,
-        }
-    )
+print(f"{len(results)} simulations")
 
 # %%
-# Step 5: Analyze Generated Data
-# ------------------------------
-# Now we visualize our generated dataset to understand how the parameter
-# variations affect fire behavior.
+# Plot the Results
+# ----------------
+# Each band is one peak heat release rate. Its two edges are the two radiative
+# fractions, so the height of the band shows the effect of the radiation.
 
-plt.figure(figsize=(12, 7))
-colors = plt.get_cmap("viridis")(np.linspace(0, 1, len(all_runs)))
+fig, ax = plt.subplots(figsize=(9, 5), layout="constrained")
+colors = plt.get_cmap("inferno")(np.linspace(0.2, 0.7, len(peak_hrr_values)))
 
-for idx, run in enumerate(all_runs):
-    upper_layer = run["outputs"]["compartments"]["ULT_1"]
-    time = run["outputs"]["compartments"]["Time"]
-    plt.plot(
-        time,
-        upper_layer,
-        label=(f"$H_c$={run['hoc']:.0f} kJ/kg, $f_{{rad}}$={run['rf']:.2f}"),
-        linewidth=2,
-        alpha=0.85,
-        color=colors[idx],
+for peak_hrr, color in zip(peak_hrr_values, colors, strict=True):
+    low_radiation = results[peak_hrr, 0.2]["compartments"]
+    high_radiation = results[peak_hrr, 0.5]["compartments"]
+    time = low_radiation["Time"] / 60
+    hottest = low_radiation["ULT_1"].idxmax()
+
+    ax.fill_between(
+        time, high_radiation["ULT_1"], low_radiation["ULT_1"], color=color, alpha=0.3
+    )
+    ax.plot(time, low_radiation["ULT_1"], color=color)
+    ax.plot(time, high_radiation["ULT_1"], color=color, linestyle="--")
+    ax.text(
+        time[hottest],
+        (low_radiation["ULT_1"][hottest] + high_radiation["ULT_1"][hottest]) / 2,
+        f"{peak_hrr:.0f} kW",
+        ha="center",
+        va="center",
     )
 
-plt.xlabel("Time (s)", fontsize=16, fontweight="bold")
-plt.ylabel("Upper Layer Temperature (°C)", fontsize=16, fontweight="bold")
-plt.title(
-    "Upper Layer Temperature for Different Fire Parameters",
-    fontsize=18,
-    fontweight="bold",
+ax.plot([], [], color="black", label="Radiative fraction 0.2")
+ax.plot([], [], color="black", linestyle="--", label="Radiative fraction 0.5")
+ax.set(
+    xlabel="Time (min)",
+    ylabel="Upper layer temperature (°C)",
+    title="Smoke temperature in the room of the fire",
+    xlim=(0, 30),
 )
-plt.legend(
-    loc="upper left",
-    fontsize=12,
-    frameon=False,
-    ncol=2,
-    title="Simulations",
-    title_fontsize=14,
-)
-plt.grid(True, which="both", linestyle="--", linewidth=0.7, alpha=0.5)
-plt.minorticks_on()
-plt.tick_params(axis="both", which="major", labelsize=14, length=7, width=2)
-plt.tick_params(axis="both", which="minor", labelsize=12, length=4, width=1)
-plt.tight_layout()
+ax.grid(alpha=0.3)
+ax.legend()
+
 plt.show()
 
 # %%
-# Cleanup
-# -------
-# CFAST generates multiple output files during each simulation run.
+# The size of the fire matters most. From 100 kW to 500 kW, the highest temperature goes
+# from about 80 °C to more than 200 °C. The radiative fraction has a smaller effect,
+# about 20 °C for the largest fire. A higher value gives cooler smoke, because less of
+# the heat goes into it.
+
+# %%
+# Clean Up
+# --------
+# We remove the files written by the simulations.
 
 files_removed = 0
 for fname in os.listdir("."):
@@ -143,3 +128,10 @@ for fname in os.listdir("."):
             print(f"Could not remove {fname}: {e}")
 
 print(f"Cleanup complete. Removed {files_removed} simulation files.")
+
+# %%
+# References
+# ----------
+# .. [1] R. D. Peacock, G. P. Forney, P. A. Reneke, "CFAST - Consolidated Fire and Smoke
+#    Transport (Version 7), Volume 3: Verification and Validation Guide," NIST Technical
+#    Note 1889v3, https://doi.org/10.6028/NIST.TN.1889v3

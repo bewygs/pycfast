@@ -1,10 +1,14 @@
-# CLAUDE.md
+# AGENTS.md
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+This file provides guidance to AI coding agents working with code in this repository.
 
 ## Commands
 
 All commands use `uv` as the package manager. Prefer Makefile targets over raw commands (see `Makefile` or `make help` for the full list).
+
+## Contributing
+
+Follow `CONTRIBUTING.md`, including its commit message format (`<TYPE>: short description`).
 
 ## Architecture
 

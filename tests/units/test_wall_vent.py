@@ -118,9 +118,9 @@ class TestWallVent:
         with pytest.raises(ValueError, match="Compartment order is incorrect"):
             WallVent(id="DOOR1", comps_ids=["OUTSIDE", "ROOM1"])
 
-    @pytest.mark.parametrize("param", ["height", "width", "bottom"])
+    @pytest.mark.parametrize("param", ["height", "width"])
     def test_init_negative_dimension(self, make_wall_vent, param: str):
-        """Test that initialization fails with negative height, width, or bottom."""
+        """Test that initialization fails with negative height or width."""
         with pytest.raises(ValueError, match="must be non-negative"):
             make_wall_vent(**{param: -1.0})  # type: ignore[arg-type]
 
@@ -130,25 +130,34 @@ class TestWallVent:
         with pytest.raises(ValueError, match=r"must be in \[0, 1\]"):
             make_wall_vent(**{param: 1.5})  # type: ignore[arg-type]
 
+    @pytest.mark.parametrize("value", [-0.1, 1.5])
+    def test_init_flow_coefficient_out_of_range(self, make_wall_vent, value: float):
+        """Test that initialization fails with flow_coefficient outside [0, 1]."""
+        with pytest.raises(
+            ValueError, match=r"flow_coefficient=.* must be in \[0, 1\]"
+        ):
+            make_wall_vent(flow_coefficient=value)
+
     def test_init_fraction_values_out_of_range(self, make_wall_vent):
         """Test that initialization fails with fraction values outside [0, 1]."""
         with pytest.raises(ValueError, match=r"must be in \[0, 1\]"):
             make_wall_vent(fraction=[-0.5, 1.0])
 
-    def test_init_mismatched_time_fraction_lists(self):
+    @pytest.mark.parametrize("criterion", ["TIME", None])
+    def test_init_mismatched_time_fraction_lists(self, criterion: str | None):
         """Test that initialization fails with mismatched time and fraction lists."""
         with pytest.raises(ValueError, match="equal length"):
             WallVent(
                 id="DOOR1",
                 comps_ids=["ROOM1", "ROOM2"],
-                open_close_criterion="TIME",
+                open_close_criterion=criterion,
                 time=[0.0, 100.0],
                 fraction=[1.0],
             )
 
     @pytest.mark.parametrize(
         "face",
-        ["BACK", "TOP", "BOTTOM", "invalid"],
+        ["BACK", "TOP", "BOTTOM", "invalid", "right"],
     )
     def test_init_invalid_face(self, make_wall_vent, face: str):
         """Test that initialization fails with invalid face value."""
@@ -197,6 +206,33 @@ class TestWallVent:
                 fraction=[1.0, 0.5, 0.0],
             )
 
+    @pytest.mark.parametrize("param", ["time", "fraction"])
+    def test_init_time_fraction_wrong_type(self, make_wall_vent, param):
+        """Test that time and fraction must be lists."""
+        kwargs = {"time": [0, 60], "fraction": [0, 1], param: (0, 1)}
+        with pytest.raises(TypeError, match=f"{param} must be a list, got tuple"):
+            make_wall_vent(**kwargs)
+
+    @pytest.mark.parametrize("param", ["time", "fraction"])
+    def test_init_time_or_fraction_alone(self, make_wall_vent, param):
+        """Test that time without fraction, or the reverse, is rejected."""
+        with pytest.raises(ValueError, match="must be given together"):
+            make_wall_vent(**{param: [0, 1]})
+
+    @pytest.mark.parametrize(
+        ("param", "value"),
+        [
+            ("set_point", 100),
+            ("device_id", "T1"),
+            ("pre_fraction", 0),
+            ("post_fraction", 0),
+        ],
+    )
+    def test_init_missing_criterion(self, make_wall_vent, param, value):
+        """Test that parameters ignored without a criterion are rejected."""
+        with pytest.raises(ValueError, match="require open_close_criterion"):
+            make_wall_vent(**{param: value})
+
     def test_init_invalid_comps_ids_type(self):
         """Test that non-sequence comps_ids raises TypeError."""
         with pytest.raises(TypeError, match="comps_ids must be a sequence"):
@@ -225,6 +261,12 @@ class TestWallVent:
         assert "FACE = 'RIGHT'" in result
         assert "OFFSET = 1.0" in result
         assert "None" not in result
+
+    def test_to_input_string_flow_coefficient(self, make_wall_vent):
+        """Test that FLOW_COEFFICIENT is written only when set."""
+        vent = make_wall_vent(flow_coefficient=0.3)
+        assert "FLOW_COEFFICIENT = 0.3" in vent.to_input_string()
+        assert "FLOW_COEFFICIENT" not in make_wall_vent().to_input_string()
 
     def test_to_input_string_with_outside(self):
         """Test input string generation with outside compartment."""
@@ -419,7 +461,7 @@ class TestWallVent:
 
         str_repr = str(vent)
         assert "Wall Vent 'WINDOW_01'" in str_repr
-        assert "BEDROOM ↔ OUTSIDE" in str_repr
+        assert "BEDROOM <-> OUTSIDE" in str_repr
         assert "1.5x1.2 m" in str_repr
         assert "bottom: 1.0 m" in str_repr
 
@@ -501,17 +543,3 @@ class TestWallVentSetattrValidation:
         )
         with pytest.raises(ValueError, match="equal length"):
             setattr(vent, key, value)
-
-    def test_setattr_valid_matching_time_fraction(self, make_wall_vent):
-        """Setting matching time/fraction when both are None initially is accepted.
-
-        Note: If time and fraction are already set, they cannot be changed independently
-        due to the validation constraint. This is expected behavior.
-        """
-        vent = make_wall_vent(time=None, fraction=None)
-
-        vent.time = [0.0, 100.0, 200.0]
-        assert vent.time == [0.0, 100.0, 200.0]
-
-        vent.fraction = [1.0, 0.5, 0.0]
-        assert len(vent.time) == len(vent.fraction) == 3

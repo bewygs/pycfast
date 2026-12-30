@@ -7,6 +7,7 @@ back to CFASTModel objects using the various PyCFAST object.
 
 from __future__ import annotations
 
+import math
 import re
 import warnings
 from pathlib import Path
@@ -53,6 +54,31 @@ VENT_TYPE_WALL = "WALL"
 VENT_TYPE_FLOOR = "FLOOR"
 VENT_TYPE_CEILING = "CEILING"
 VENT_TYPE_MECHANICAL = "MECHANICAL"
+
+# A block starts at the beginning of a line, with its name in upper case, and ends at the
+# first "/" outside quotes and comments. CFAST ignores the rest of the file but f90nml
+# does not.
+_CFAST_BLOCK = re.compile(
+    r"""^ *&[A-Z]{4}(?:'[^']*'?|"[^"]*"?|![^\n]*|[^'"!/]+)*/?""", re.MULTILINE
+)
+
+
+class _NamelistParams(dict[str, Any]):
+    """Parameters of a namelist block that remember which keys were read."""
+
+    def __init__(self, params: dict[str, Any], block_name: str) -> None:
+        super().__init__(params)
+        self.read_keys: set[str] = set()
+        block_id = params.get("ID")
+        self.label = f"&{block_name}" + (f" '{block_id}'" if block_id else "")
+
+    def __getitem__(self, key: str) -> Any:
+        self.read_keys.add(key)
+        return super().__getitem__(key)
+
+    def get(self, key: str, default: Any = None) -> Any:
+        self.read_keys.add(key)
+        return super().get(key, default)
 
 
 class CFASTParser:
@@ -161,22 +187,25 @@ class CFASTParser:
 
         self.reset()
 
-        with open(file_path, encoding="utf-8") as f:
-            content = f.read()
+        try:
+            with open(file_path, encoding="utf-8") as f:
+                content = f.read()
+        except UnicodeDecodeError:
+            try:
+                with open(file_path, encoding="cp1252") as f:
+                    content = f.read()
+            except UnicodeDecodeError as e:
+                raise ValueError(
+                    f"Unknown encoding in {file_path}, save the file in UTF-8."
+                ) from e
 
-        content = sanitize_cfast_title_and_material(content)
+        content = "\n".join(_CFAST_BLOCK.findall(content))
 
         try:
-            nml_data = f90nml.read(file_path)
+            nml_data = f90nml.reads(content)
         except Exception as e:
             raise ValueError(f"Failed to parse CFAST file: {e}") from e
 
-        # remove double quotes and double single quotes from every str in nml_data which can make cfast crashes
-        for _key, value in nml_data.items():
-            if isinstance(value, dict):
-                for k, v in value.items():
-                    if isinstance(v, str):
-                        value[k] = v.replace("'", "").replace('"', "")
         self._parse_namelist_data(nml_data, content)
 
         if output_path is None:
@@ -235,9 +264,16 @@ class CFASTParser:
         # can be removed once CFAST 7 input files are no longer expected (after the CFAST 8 release)
         removed_blocks = {name.lower() for name in REMOVED_IN_CFAST_8}
         warned_removed_blocks: set[str] = set()
+        warned_keys: set[tuple[str, str]] = set()
+
+        # Vents come last but we may need the height of a compartment, and CFAST
+        # accepts the namelists in any order
+        blocks = sorted(
+            nml_data.items(), key=lambda block: block[0].upper() == BLOCK_TYPE_VENT
+        )
 
         # f90nml returns a dictionary with namelist names as keys (lowercase)
-        for block_name, block_data in nml_data.items():
+        for block_name, block_data in blocks:
             block_name_lower = block_name.lower()
 
             if block_name_lower == BLOCK_TYPE_DIAG.lower():
@@ -246,8 +282,11 @@ class CFASTParser:
                 continue  # TAIL block marks the end of the file
             elif block_name_lower in block_handlers:
                 # Convert keys to uppercase for existing parsing methods
-                uppercase_data = {k.upper(): v for k, v in block_data.items()}
-                block_handlers[block_name_lower](uppercase_data)
+                params = _NamelistParams(
+                    {k.upper(): v for k, v in block_data.items()}, block_name.upper()
+                )
+                block_handlers[block_name_lower](params)
+                self._warn_unread_keys(block_name.upper(), params, warned_keys)
             elif block_name_lower in removed_blocks:
                 # Warn once per group name, even if the file repeats it
                 if block_name_lower not in warned_removed_blocks:
@@ -266,6 +305,25 @@ class CFASTParser:
                 )
         # Process fire hash map after all blocks are parsed
         self._finalize_fire_parsing()
+
+    @staticmethod
+    def _warn_unread_keys(
+        block_name: str, params: _NamelistParams, warned_keys: set[tuple[str, str]]
+    ) -> None:
+        """Warn once per file about each key of a block that no handler has read."""
+        for key in params:
+            # FYI is a free comment, and PyCFAST always writes VERSION = 7700
+            if key == "FYI" or (block_name, key) == (BLOCK_TYPE_HEAD, "VERSION"):
+                continue
+            if key in params.read_keys or (block_name, key) in warned_keys:
+                continue
+            warned_keys.add((block_name, key))
+            warnings.warn(
+                f"&{block_name}: key '{key}' is not supported by PyCFAST "
+                "and is ignored.",
+                UserWarning,
+                stacklevel=3,
+            )
 
     def _parse_diag_block(self, content: str) -> None:
         """Parse DIAG namelist block."""
@@ -288,7 +346,7 @@ class CFASTParser:
         if labels is None:
             return rows
 
-        # Unknown labels are ignored and absent columns get 0.0, the &CHEM default
+        # Like CFAST, use 0.0 for an absent column
         canonical = FireDefinition.LABELS
         label_to_src = {label: i for i, label in enumerate(labels)}
 
@@ -309,21 +367,33 @@ class CFASTParser:
         This method is called after all blocks are parsed. A :class:`FireDefinition`
         is built per unique ``fire_id`` (from its CHEM chemistry and TABL data rows)
         and shared by every :class:`Fire` instance that references it.
+
+        Raises
+        ------
+        ValueError:
+            If a fire has no &CHEM block or no &TABL data, or if a &TABL block has
+            no &CHEM block.
         """
         definitions: dict[str, FireDefinition] = {}
 
         def _definition_for(fire_id: str) -> FireDefinition:
             if fire_id not in definitions:
-                chem = self._fire_chem.get(fire_id, {})
-                rows = self._fire_data_rows.get(fire_id) or None
-                if rows is not None:
-                    rows = self._remap_data_rows(fire_id, rows)
+                rows = self._remap_data_rows(fire_id, self._fire_data_rows[fire_id])
                 definitions[fire_id] = FireDefinition(
-                    fire_id=fire_id, data_table=rows, **chem
+                    fire_id=fire_id, data_table=rows, **self._fire_chem[fire_id]
                 )
             return definitions[fire_id]
 
         for instance in self._pending_fires:
+            for name, found in (
+                ("&CHEM block", self._fire_chem),
+                ("&TABL data", self._fire_data_rows),
+            ):
+                if not found.get(instance["fire_id"]):
+                    raise ValueError(
+                        f"Fire '{instance['id']}': no {name} with "
+                        f"ID = '{instance['fire_id']}'."
+                    )
             fire = Fire(
                 id=instance["id"],
                 comp_id=instance["comp_id"],
@@ -334,6 +404,10 @@ class CFASTParser:
                 definition=_definition_for(instance["fire_id"]),
             )
             self.fires.append(fire)
+
+        for fire_id in [*self._fire_labels, *self._fire_data_rows]:
+            if fire_id not in self._fire_chem:
+                raise ValueError(f"TABL '{fire_id}': no &CHEM block with this ID.")
 
     def _clean_content(self, content: str) -> str:
         """
@@ -421,14 +495,18 @@ class CFASTParser:
             If required parameter is missing or type conversion fails.
         """
         value = params.get(key, default)
+        prefix = f"{params.label}: " if isinstance(params, _NamelistParams) else ""
         if required and value is None:
-            raise ValueError(f"Missing required parameter: {key}")
+            raise ValueError(f"{prefix}Missing required parameter: {key}")
+        if param_type is list and isinstance(value, str | int | float):
+            value = [value]
         if param_type and value is not None:
             try:
                 value = param_type(value)
             except Exception as err:
                 raise ValueError(
-                    f"Parameter {key} could not be converted to {param_type}: {value}"
+                    f"{prefix}Parameter {key} could not be converted to "
+                    f"{param_type}: {value}"
                 ) from err
         return value
 
@@ -551,6 +629,14 @@ class CFASTParser:
             self.simulation_environment.exterior_temperature = params[
                 "EXTERIOR_TEMPERATURE"
             ]
+        if "INTERIOR_O2_MASS_FRACTION" in params:
+            self.simulation_environment.interior_o2_mass_fraction = params[
+                "INTERIOR_O2_MASS_FRACTION"
+            ]
+        if "EXTERIOR_O2_MASS_FRACTION" in params:
+            self.simulation_environment.exterior_o2_mass_fraction = params[
+                "EXTERIOR_O2_MASS_FRACTION"
+            ]
 
     def _parse_misc_block(self, params: dict[str, Any]) -> None:
         """Parse MISC namelist block."""
@@ -573,7 +659,7 @@ class CFASTParser:
         """Parse MATL namelist block."""
         param_map = {
             "id": {"source": "ID", "required": True, "type": str},
-            "material": {"source": "MATERIAL", "required": True, "type": str},
+            "material": {"source": "MATERIAL", "default": "NULL", "type": str},
             "conductivity": {"source": "CONDUCTIVITY", "required": True, "type": float},
             "density": {"source": "DENSITY", "required": True, "type": float},
             "specific_heat": {
@@ -617,6 +703,7 @@ class CFASTParser:
             "shaft": {"source": "SHAFT", "type": bool},
             "hall": {"source": "HALL", "type": bool},
             "leak_area_ratio": {"source": "LEAK_AREA_RATIO", "type": list},
+            "flow_coefficient": {"source": "FLOW_COEFFICIENT", "type": float},
             "cross_sect_areas": {"source": "CROSS_SECT_AREAS", "type": list},
             "cross_sect_heights": {"source": "CROSS_SECT_HEIGHTS", "type": list},
             "grid": {
@@ -645,7 +732,7 @@ class CFASTParser:
 
     def _parse_vent_block(self, params: dict[str, Any]) -> None:
         """Parse VENT namelist block."""
-        vent_type = params.get("TYPE", "").upper()
+        vent_type = self._get_param(params, "TYPE", required=True, param_type=str)
 
         if vent_type == VENT_TYPE_WALL:
             self._parse_wall_vent(params)
@@ -670,7 +757,7 @@ class CFASTParser:
             "height": {"source": "HEIGHT", "default": 0, "type": float},
             "width": {"source": "WIDTH", "required": True, "type": float},
             "face": {"source": "FACE", "default": "", "type": str},
-            "offset": {"source": "OFFSET", "required": True, "type": float},
+            "offset": {"source": "OFFSET", "default": 0, "type": float},
             "open_close_criterion": {"source": "CRITERION", "type": str},
             "time": {"source": "T", "type": list},
             "fraction": {"source": "F", "type": list},
@@ -678,9 +765,40 @@ class CFASTParser:
             "device_id": {"source": "DEVC_ID", "type": str},
             "pre_fraction": {"source": "PRE_FRACTION", "type": float},
             "post_fraction": {"source": "POST_FRACTION", "type": float},
+            "flow_coefficient": {"source": "FLOW_COEFFICIENT", "type": float},
         }
 
         vent_params = self._extract_params(params, param_map)
+
+        top = self._get_param(params, "TOP", param_type=float) or 0.0
+        # CFAST ignores HEIGHT when TOP is not 0
+        if top != 0:
+            bottom = vent_params["bottom"]
+            if top < 0 or bottom < 0:
+                # Negative values are relative to the ceiling of the vent's first
+                # compartment
+                comps_ids = vent_params["comps_ids"]
+                ceiling = next(
+                    (c.height for c in self.compartments if c.id in comps_ids[:1]),
+                    None,
+                )
+                if ceiling is None:
+                    raise ValueError(
+                        f"Wall vent '{vent_params['id']}': a negative TOP or BOTTOM "
+                        "needs the height of the first compartment, which is not "
+                        f"defined: {comps_ids}."
+                    )
+                if top < 0:
+                    top += ceiling
+                if bottom < 0:
+                    bottom += ceiling
+            height = top - bottom
+            # Rounding can put BOTTOM + HEIGHT just above the ceiling, which makes
+            # CFAST stop
+            if bottom + height > top:
+                height = math.nextafter(height, 0)
+            vent_params["height"] = height
+
         vent = WallVent(**vent_params)
         self.wall_vents.append(vent)
 
@@ -767,10 +885,10 @@ class CFASTParser:
 
         param_map = {
             "carbon": {"source": "CARBON", "required": True, "type": float},
-            "chlorine": {"source": "CHLORINE", "required": True, "type": float},
+            "chlorine": {"source": "CHLORINE", "default": 0, "type": float},
             "hydrogen": {"source": "HYDROGEN", "required": True, "type": float},
-            "nitrogen": {"source": "NITROGEN", "required": True, "type": float},
-            "oxygen": {"source": "OXYGEN", "required": True, "type": float},
+            "nitrogen": {"source": "NITROGEN", "default": 0, "type": float},
+            "oxygen": {"source": "OXYGEN", "default": 0, "type": float},
             "heat_of_combustion": {
                 "source": "HEAT_OF_COMBUSTION",
                 "required": True,
@@ -792,9 +910,14 @@ class CFASTParser:
             labels = params["LABELS"]
             if isinstance(labels, str):
                 labels = [labels]
-            labels = [label.upper() for label in labels]
-            if "TIME" not in labels:
-                raise ValueError(f"TABL '{fire_id}': LABELS must include 'TIME'.")
+            unknown = [label for label in labels if label not in FireDefinition.LABELS]
+            if unknown:
+                raise ValueError(f"TABL '{fire_id}': unknown LABELS {unknown}.")
+            for label in ("TIME", "HRR"):
+                if label not in labels:
+                    raise ValueError(
+                        f"TABL '{fire_id}': LABELS must include '{label}'."
+                    )
             self._fire_labels[fire_id] = labels
             return
 
@@ -828,8 +951,16 @@ class CFASTParser:
                 "surface_orientation": {"source": "SURFACE_ORIENTATION", "type": str},
                 "normal": {"source": "NORMAL", "type": list},
                 "thickness": {"source": "THICKNESS", "type": float},
-                "temperature_depth": {"source": "TEMPERATURE_DEPTH", "type": float},
-                "depth_units": {"source": "DEPTH_UNITS", "default": "M", "type": str},
+                "temperature_depth": {
+                    "source": "TEMPERATURE_DEPTH",
+                    "default": 0.5,
+                    "type": float,
+                },
+                "depth_units": {
+                    "source": "DEPTH_UNITS",
+                    "default": "FRACTION",
+                    "type": str,
+                },
                 "adiabatic": {"source": "ADIABATIC_TARGET", "type": bool},
                 "convection_coefficients": {
                     "source": "CONVECTION_COEFFICIENTS",
@@ -837,6 +968,12 @@ class CFASTParser:
                 },
             }
             device_params = self._extract_params(params, param_map)
+            # Used by a NIST verification file, CFAST reads it as meters
+            if device_params["depth_units"] == "DISTANCE":
+                device_params["depth_units"] = "M"
+            # CFAST uses its built-in DEFAULT material when the name is blank
+            if device_params["material_id"] == "":
+                device_params["material_id"] = "DEFAULT"
             device = Device(**device_params)
 
         elif device_type == "HEAT_DETECTOR":
@@ -966,88 +1103,6 @@ class CFASTParser:
         self.visualizations.append(visualization)
 
 
-def sanitize_cfast_title_and_material(content: str) -> str:
-    r"""
-    Sanitize TITLE and MATERIAL values in CFAST input file content.
-
-    Cleans problematic characters from TITLE and MATERIAL parameter values
-    that can cause parsing issues. This function only modifies these specific
-    parameters while leaving all other content unchanged.
-
-    Characters removed/replaced:
-    - Commas and slashes are replaced with spaces
-    - Apostrophes and double quotes are removed
-    - Multiple whitespace is collapsed to single spaces
-
-    Parameters
-    ----------
-    content: str
-        Raw content from a CFAST input file.
-
-    Returns
-    -------
-    str
-        Sanitized content with cleaned TITLE and MATERIAL values.
-
-    Examples
-    --------
-        Input: "TITLE = 'Test/Case, with \"quotes\"'"
-        Output: "TITLE = 'Test Case  with quotes'"
-
-    Notes
-    -----
-        This preprocessing step helps ensure reliable parsing of CFAST input files
-        that may contain special characters in text fields.
-    """
-
-    def _strip_quotes(s: str) -> tuple[str, str | None]:
-        """Strip outer quotes and return the inner string and quote type."""
-        if len(s) >= 2 and s[0] == s[-1] and s[0] in ("'", '"'):
-            return s[1:-1], s[0]
-        return s, None
-
-    def _decode_token(raw: str) -> str:
-        """Decode a parameter value token, handling quoted strings."""
-        raw = raw.strip()
-        inner, q = _strip_quotes(raw)
-        if q == "'":
-            return inner.replace("''", "'")  # decode doubled quotes
-        if q == '"':
-            return inner
-        return raw
-
-    def _sanitize_text(s: str) -> str:
-        """Sanitize text by removing problematic characters."""
-        s = s.replace('"', "").replace("'", "")
-        s = s.replace(",", " ").replace("/", " ")
-        s = re.sub(r"\s+", " ", s).strip()
-        return s
-
-    pattern = re.compile(
-        r"""
-        (?P<key>\b(?:TITLE|MATERIAL)\b)
-        \s*=\s*
-        (?P<val>
-            "(?:[^"\\]|\\.)*"
-            |
-            '(?:[^']|'{2})*'
-            |
-            [^,\s/]+
-        )
-        """,
-        re.VERBOSE,
-    )
-
-    def _repl(m: re.Match) -> str:
-        key = m.group("key")
-        raw_val = m.group("val")
-        decoded = _decode_token(raw_val)
-        sanitized = _sanitize_text(decoded)
-        return f"{key} = '{sanitized}'"
-
-    return pattern.sub(_repl, content)
-
-
 def parse_cfast_file(
     file_path: str | Path, output_path: str | Path | None = None
 ) -> CFASTModel:
@@ -1079,12 +1134,6 @@ def parse_cfast_file(
         If the input file doesn't exist.
     ValueError:
         If the file format is invalid or required parameters are missing.
-
-    Warnings
-    --------
-        COMPONENT NAMES (TITLE, MATERIAL, ID, ETC.) SHOULD USE ALPHANUMERIC CHARACTERS ONLY.
-        SPECIAL CHARACTERS LIKE QUOTES AND SLASHES MAY CAUSE PARSING ISSUES AND WILL BE
-        AUTOMATICALLY SANITIZED WHERE POSSIBLE.
 
     Examples
     --------

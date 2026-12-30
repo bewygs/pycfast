@@ -182,10 +182,10 @@ class TestMaterial:
         assert "Material 'CONCRETE'" in str_repr
         assert "Normal Weight Concrete" in str_repr
         assert "k=1.2" in str_repr
-        assert "ρ=2400" in str_repr
+        assert "rho=2400" in str_repr
         assert "c=0.88" in str_repr
         assert "t=0.1" in str_repr
-        assert "ε=0.94" in str_repr
+        assert "eps=0.94" in str_repr
 
     def test_setattr_updates_attributes(self) -> None:
         """Test that attribute assignment updates the instance."""

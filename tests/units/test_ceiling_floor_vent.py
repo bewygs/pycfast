@@ -266,14 +266,15 @@ class TestCeilingFloorVent:
                 open_close_criterion="TIME",
             )
 
-    def test_time_criterion_mismatched_lengths(self):
+    @pytest.mark.parametrize("criterion", ["TIME", None])
+    def test_time_criterion_mismatched_lengths(self, criterion: str | None):
         """Test that TIME criterion rejects mismatched time/fraction lengths."""
         with pytest.raises(ValueError, match="equal length"):
             CeilingFloorVent(
                 id="VENT1",
                 comps_ids=["UPPER", "LOWER"],
                 area=1.0,
-                open_close_criterion="TIME",
+                open_close_criterion=criterion,
                 time=[0.0, 100.0],
                 fraction=[1.0],
             )
@@ -432,6 +433,26 @@ class TestCeilingFloorVent:
         assert "OFFSETS = 1.0, 2.0" in result
         assert "None" not in result
 
+    @pytest.mark.parametrize("param", ["time", "fraction"])
+    def test_init_time_or_fraction_alone(self, make_ceiling_floor_vent, param):
+        """Test that time without fraction, or the reverse, is rejected."""
+        with pytest.raises(ValueError, match="must be given together"):
+            make_ceiling_floor_vent(**{param: [0, 1]})
+
+    @pytest.mark.parametrize(
+        ("param", "value"),
+        [
+            ("set_point", 100),
+            ("device_id", "T1"),
+            ("pre_fraction", 0),
+            ("post_fraction", 0),
+        ],
+    )
+    def test_init_missing_criterion(self, make_ceiling_floor_vent, param, value):
+        """Test that parameters ignored without a criterion are rejected."""
+        with pytest.raises(ValueError, match="require open_close_criterion"):
+            make_ceiling_floor_vent(**{param: value})
+
     def test_default_offsets(self):
         """Test that default offsets are set when None is provided."""
         vent = CeilingFloorVent(
@@ -468,7 +489,7 @@ class TestCeilingFloorVent:
 
         str_repr = str(vent)
         assert "Ceiling/Floor Vent 'STAIR_OPENING':" in str_repr
-        assert "UPPER_ROOM ↕ LOWER_ROOM" in str_repr
+        assert "UPPER_ROOM <-> LOWER_ROOM" in str_repr
         assert "area: 3.5 m²" in str_repr
         assert "shape: ROUND" in str_repr
 

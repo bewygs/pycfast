@@ -45,7 +45,7 @@ jobs:
       uses: actions/cache@v6
       with:
         path: tests/validation_tests/validation_data_local
-        key: validation-data-${{ env.TEST_CFAST_VERSION }}-${{ hashFiles('tests/validation_tests/Validation/**/*.in') }}
+        key: validation-data-cfast-bin-${{ env.TEST_CFAST_VERSION }}-${{ hashFiles('tests/validation_tests/Validation/**/*.in') }}
 
     - name: Generate validation reference data
       if: steps.cache-validation-data.outputs.cache-hit != 'true'

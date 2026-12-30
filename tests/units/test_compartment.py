@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import numpy as np
 import pytest
 
 from pycfast.compartment import Compartment
@@ -75,6 +76,22 @@ class TestCompartment:
         assert comp.cross_sect_heights == [1.0, 2.0]
         assert comp.grid == (20, 30, 40)
 
+    @pytest.mark.parametrize("param", ["shaft", "hall"])
+    def test_init_shaft_or_hall_not_bool(self, param: str):
+        """Test that a shaft or hall that is not a bool raises TypeError."""
+        with pytest.raises(TypeError, match=f"{param} must be a bool"):
+            Compartment(id="ROOM1", **{param: 1})  # type: ignore[arg-type]
+
+    def test_numpy_bool(self):
+        """Test that NumPy booleans are accepted for shaft and hall."""
+        comp = Compartment(id="ROOM1", shaft=np.True_, hall=np.False_)  # type: ignore[arg-type]
+        assert "SHAFT = .TRUE. " in comp.to_input_string()
+
+    def test_cross_sect_heights_not_ascending(self):
+        """Test that section heights given from top to bottom are rejected."""
+        with pytest.raises(ValueError, match="must be in ascending order"):
+            Compartment(id="ROOM1", cross_sect_areas=[4, 16], cross_sect_heights=[3, 0])
+
     def test_init_shaft_and_hall_both_true(self):
         """Test that initialization fails when both shaft and hall are True."""
         with pytest.raises(ValueError, match="shaft and hall cannot both be True"):
@@ -93,12 +110,12 @@ class TestCompartment:
         "leak_area_ratio",
         [
             pytest.param([0.1], id="too-few"),
-            pytest.param([0.1, 0.2, 0.3], id="too-many"),
+            pytest.param([0.1, 0.2, 0.3, 0.4], id="too-many"),
         ],
     )
     def test_init_invalid_leak_area_ratio_length(self, leak_area_ratio: list[float]):
         """Test that initialization fails with wrong leak area ratio length."""
-        with pytest.raises(ValueError, match="must contain exactly 2 values"):
+        with pytest.raises(ValueError, match="must contain 2 or 3 values"):
             Compartment(id="ROOM1", leak_area_ratio=leak_area_ratio)
 
     @pytest.mark.parametrize(
@@ -135,6 +152,30 @@ class TestCompartment:
         """Test that a non-integer grid value raises TypeError."""
         with pytest.raises(TypeError, match="grid_x must be an int"):
             Compartment(id="ROOM1", grid=(50.0, 50, 50))  # type: ignore[arg-type]
+
+    def test_numpy_arrays(self):
+        """Test that NumPy arrays are written as lists of numbers."""
+        comp = Compartment(
+            id="ROOM1",
+            ceiling_mat_id=["GYPSUM", "CONCRETE"],
+            ceiling_thickness=np.array([0.016, 0.1]),  # type: ignore[arg-type]
+            cross_sect_areas=np.array([10.0, 15.0]),  # type: ignore[arg-type]
+            cross_sect_heights=np.array([0.0, 2.0]),  # type: ignore[arg-type]
+            leak_area_ratio=np.array([0.5, 0.25]),  # type: ignore[arg-type]
+            grid=np.array([10, 20, 30]),  # type: ignore[arg-type]
+        )
+        result = comp.to_input_string()
+        assert "CEILING_THICKNESS = 0.016, 0.1 " in result
+        assert "CROSS_SECT_AREAS = 10.0, 15.0 " in result
+        assert "CROSS_SECT_HEIGHTS = 0.0, 2.0 " in result
+        assert "LEAK_AREA_RATIO = 0.5, 0.25 " in result
+        assert "GRID = 10, 20, 30 " in result
+
+    @pytest.mark.parametrize("value", [[0.5], np.array([0.5, 0.7])])
+    def test_array_for_single_value(self, value):
+        """Test that a list or array is rejected where a single value is expected."""
+        with pytest.raises(TypeError, match="flow_coefficient must be a single value"):
+            Compartment(id="ROOM1", flow_coefficient=value)
 
     @pytest.mark.parametrize("param", ["width", "depth", "height"])
     def test_negative_dimension(self, param: str):
@@ -248,6 +289,12 @@ class TestCompartment:
         )
         result = comp.to_input_string()
         assert "LEAK_AREA_RATIO = 0.0001, 0.0002" in result
+
+    def test_to_input_string_flow_coefficient(self):
+        """Test that FLOW_COEFFICIENT is written only when set."""
+        comp = Compartment(id="ROOM1", flow_coefficient=0.05)
+        assert "FLOW_COEFFICIENT = 0.05" in comp.to_input_string()
+        assert "FLOW_COEFFICIENT" not in Compartment(id="ROOM1").to_input_string()
 
     def test_to_input_string_custom_grid(self):
         """Test input string generation with a custom grid."""
@@ -574,14 +621,14 @@ class TestCompartmentSetattrValidation:
         "invalid_ratio",
         [
             pytest.param([0.01], id="too-few"),
-            pytest.param([0.01, 0.02, 0.03], id="too-many"),
+            pytest.param([0.01, 0.02, 0.03, 0.04], id="too-many"),
         ],
     )
     def test_setattr_invalid_leak_area_ratio_length(self, invalid_ratio):
         """Setting a leak_area_ratio with wrong length raises."""
         comp = Compartment(id="ROOM1")
         with pytest.raises(
-            ValueError, match="leak_area_ratio must contain exactly 2 values"
+            ValueError, match="leak_area_ratio must contain 2 or 3 values"
         ):
             comp.leak_area_ratio = invalid_ratio
 

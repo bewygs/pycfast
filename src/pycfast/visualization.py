@@ -11,7 +11,7 @@ from __future__ import annotations
 import warnings
 
 from ._base_component import CFASTComponent
-from .utils.namelist import NamelistRecord
+from .utils.namelist import NUMBER_TYPES, NamelistRecord
 
 
 class Visualization(CFASTComponent):
@@ -161,7 +161,7 @@ class Visualization(CFASTComponent):
                 )
             if self.position is None:
                 raise ValueError("Visualization: 2-D slice requires a position value.")
-            if not isinstance(self.position, (int, float)):
+            if not isinstance(self.position, NUMBER_TYPES):
                 raise TypeError(
                     f"Visualization: position must be a float, got {type(self.position).__name__}."
                 )
@@ -185,7 +185,7 @@ class Visualization(CFASTComponent):
         else:  # ISOSURFACE
             if self.value is None:
                 raise ValueError("Visualization: isosurface requires a value.")
-            if not isinstance(self.value, (int, float)):
+            if not isinstance(self.value, NUMBER_TYPES):
                 raise TypeError(
                     f"Visualization: value must be a float, got {type(self.value).__name__}."
                 )

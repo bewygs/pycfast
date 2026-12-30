@@ -3,24 +3,13 @@
 07 Parallel Computing on Clusters
 =================================
 
-This example demonstrates how to use parallel computing on a cluster to accelerate
-CFAST fire simulations using PyCFAST and Dask.
+Run many simulations at the same time with `Dask <https://docs.dask.org>`_, and measure the
+time saved. The example uses a single computer, but Dask can also run on a cluster. For a few
+hundred short simulations, the thread pool of :ref:`Example 04
+<sphx_glr_auto_examples_plot_04_sensitivity_analysis.py>` is simpler.
 
-Locally you would normally use multiprocessing or joblib library to run simulations
-in parallel on multiple CPU cores. However, for larger parameter studies or
-optimization tasks, you may want to scale up to an HPC cluster or cloud environment.
-
-We'll compare sequential (single-core) vs parallel execution and show how to set up
-distributed computing for CFAST simulations.
+Requires: pycfast, distributed
 """
-
-# %%
-# Step 1: Import Required Libraries
-# ---------------------------------
-# We'll need the following libraries:
-#
-# - **dask.distributed**: For parallel computing
-# - **NumPy**: Numerical operations
 
 # sphinx_gallery_parallel = False
 import os
@@ -35,21 +24,12 @@ from dask.distributed import Client, LocalCluster, get_worker
 from pycfast.parsers import parse_cfast_file
 
 # %%
-# Step 2: Setting Up the Dask Client
-# ----------------------------------
-# Dask provides a flexible framework for parallel computing. It can be used
-# with a variety of cluster managers, including local clusters, HPC schedulers
-# (like SLURM), and cloud services.
-#
-# Here we create a local cluster that will use 4 CPU cores on your machine.
-#
-# **Cluster Configuration:**
-#
-# - **n_workers**: Number of workers (typically = number of CPU cores)
-# - **threads_per_worker**: Threads per worker (1 for CPU-bound tasks like CFAST)
-# - **processes**: ``False`` runs the workers as threads of this Python process.
-#   Each CFAST simulation is already a separate process, so threads are enough
-#   to use several CPU cores.
+# Start the Workers
+# -----------------
+# We start four workers on this computer, so four simulations can run at the same time.
+# On a cluster, only this step changes. Each CFAST simulation is already a separate
+# process, so the workers themselves can be simple threads. This is what
+# ``processes=False`` does.
 
 cluster = LocalCluster(
     n_workers=4,
@@ -59,37 +39,26 @@ cluster = LocalCluster(
 client = Client(cluster)
 
 # %%
-# The Dask client is now set up and ready to manage our parallel computations. You can
-# monitor the cluster's performance and task progress using the Dask dashboard at
-# http://localhost:8787/status while the simulations are running.
+# The Dask dashboard, at http://localhost:8787/status, shows the progress of the simulations.
+
 client
 
 # %%
-# Step 3: Load Base Model
-# -----------------------
-# We start with an existing CFAST model as our template. We'll use
-# :func:`~pycfast.parsers.parse_cfast_file` to load the
-# `USN_Hawaii_Test_03.in <https://github.com/firemodels/cfast/blob/master/Validation/High_Bay/USN_Hawaii_Test_03.in>`_
-# model. This model serves as the foundation that we'll modify systematically to generate our dataset.
+# Load the Model
+# --------------
+# We will use :ref:`USN_Hawaii_Test_03.in <input-hawaii-test-03>`, one of the CFAST validation
+# cases. It reproduces a fire test in a U.S. Navy hangar nearly 15 m high [1]_, with a fire of
+# about 1 MW in the model.
 
 model = parse_cfast_file("data/USN_Hawaii_Test_03.in", "parallel_computing.in")
-
-# %%
-# The parsed model is displayed below.
 
 model.summary()
 
 # %%
-# Step 4: Generate Parameter Combinations
-# ----------------------------------------
-# We use NumPy to create systematic parameter variations. For this study,
-# we'll vary two key fire parameters:
-#
-# - **Heat of combustion**: Energy released per unit mass of fuel (affects fire intensity)
-# - **Radiative fraction**: Portion of fire energy released as radiation (affects heat transfer)
-#
-# For demonstration, we'll use a smaller sample size. In practice, you might
-# use hundreds or thousands of combinations.
+# Choose the Fires
+# ----------------
+# We vary the heat of combustion and the radiative fraction of the fire together, which
+# gives 100 simulations. A real study can need thousands of them.
 
 n_samples = 100
 
@@ -111,16 +80,9 @@ print(
 )
 
 # %%
-# Step 5: Sequential Execution (Single Core)
-# --------------------------------------------
-# First, let's run simulations sequentially using a traditional for loop.
-# This will serve as our baseline for performance comparison.
-#
-# **Sequential approach characteristics:**
-#
-# - Uses only one CPU core
-# - Simulations run one after another
-# - Simple but slower for multiple runs
+# Run One Simulation at a Time
+# ----------------------------
+# A simple loop gives the reference time.
 
 
 def run_sequential(heat_of_combustion, radiative_fraction, file_name=None):
@@ -134,9 +96,6 @@ def run_sequential(heat_of_combustion, radiative_fraction, file_name=None):
 
     return results
 
-
-# %%
-# Sequential execution with timing.
 
 start_time = time.perf_counter()
 all_runs_sequential = []
@@ -164,20 +123,11 @@ print(
 )
 
 # %%
-# Step 6: Parallel Execution with Dask
-# --------------------------------------
-# Now let's implement the same simulations using parallel execution. This
-# approach distributes work across multiple CPU cores.
-#
-# **Parallel approach characteristics:**
-#
-# - Uses multiple CPU cores simultaneously
-# - Each simulation runs in its own temporary directory
-#
-# CFAST writes its output files next to the input file and names them after it,
-# so simulations running at the same time must not share a ``file_name``: their
-# results would get mixed up. ``_run_one`` therefore creates a new directory for
-# each simulation and writes its input file there.
+# Run in Parallel
+# ---------------
+# CFAST names its output files after the input file, so simulations running at the same
+# time must not share a ``file_name``. Otherwise, their results would get mixed up. Each
+# simulation gets its own directory, which is removed once the results are loaded.
 
 
 def _run_one(hoc, rf, sim_idx: int):
@@ -213,11 +163,6 @@ def run_all_parallel(parameter_combinations, client: Client):
     return results
 
 
-# %%
-# As mentioned earlier, you can monitor progress in real time on
-# the Dask dashboard at http://localhost:8787/status to see real-time progress and resource
-# usage.
-
 start_time = time.perf_counter()
 
 all_runs_parallel = run_all_parallel(parameter_combinations, client)
@@ -230,16 +175,15 @@ print(
 )
 
 # %%
-# Step 7: Speed Comparison
-# -------------------------
-# Note: For small workloads, parallel overhead may exceed benefits.
+# Compare the Times
+# -----------------
+# The speedup is the time of the loop divided by the time in parallel. With four
+# workers, it cannot be higher than four. The efficiency is the share of this limit that
+# we reach. It is usually below 100%, because the simulations share the memory and the
+# disk of the computer.
 
 print(f"Sequential execution time: {sequential_time:.2f} seconds")
 print(f"Parallel execution time:   {parallel_time:.2f} seconds")
-
-# %%
-# Below we compute and display the speedup factor, parallel efficiency, and time saved
-# by using parallel execution compared to sequential execution.
 
 speedup = sequential_time / parallel_time
 efficiency = speedup / len(client.scheduler_info()["workers"]) * 100
@@ -253,9 +197,9 @@ print(
 )
 
 # %%
-# Cleanup
-# -------
-# Clean up generated files from sequential run and close the Dask cluster.
+# Clean Up
+# --------
+# We remove the files written by the loop and stop the workers.
 
 files_removed = 0
 for fname in os.listdir("."):
@@ -271,3 +215,10 @@ print(f"Cleanup complete. Removed {files_removed} sequential simulation files.")
 client.close()
 cluster.close()
 print("Dask cluster closed successfully")
+
+# %%
+# References
+# ----------
+# .. [1] J. E. Gott, D. L. Lowe, K. A. Notarianni, W. D. Davis, "Analysis of High Bay Hangar
+#    Facilities for Fire Detector Sensitivity and Placement," NIST Technical Note 1423 (1997),
+#    https://doi.org/10.6028/NIST.TN.1423

@@ -3,15 +3,13 @@
 01 Basic usage
 ==============
 
-This example shows how to create a basic CFAST fire simulation model using PyCFAST.
-We'll build a complete simulation with two compartments, ventilation, fire sources, and
-target devices.
+Build a CFAST model from scratch, run it and plot the results. A fire starts on the ground
+floor of a small two-story building. If you are familiar with CEdit, the graphical interface of
+CFAST, each class below matches one of its tabs.
+
+Requires: pycfast, matplotlib
 """
 
-# %%
-# Step 1: Import Required PyCFAST Components
-# ------------------------------------------
-# First, let's import all the necessary PyCFAST components.
 from pycfast import (
     CeilingFloorVent,
     CFASTModel,
@@ -25,114 +23,95 @@ from pycfast import (
 )
 
 # %%
-# Step 2: Configure Simulation Environment
-# ----------------------------------------
-# The simulation environment defines the global parameters for our CFAST simulation. The
-# :class:`~pycfast.SimulationEnvironment` class is the equivalent of the CEdit
-# simulation settings tab but programmatically defined.
+# Simulation Settings
+# -------------------
+# :class:`~pycfast.SimulationEnvironment` holds the settings of the whole simulation.
 #
-# .. figure:: /_static/images/cedit-simulation-tab.png
+# .. image:: /_static/images/cedit-simulation-tab.png
+#    :alt: CEdit Simulation Tab
 #    :width: 800px
 
 simulation_env = SimulationEnvironment(
     title="Simple example",
-    time_simulation=7200,
-    print=40,
+    time_simulation=900,
+    print=60,
     smokeview=10,
     spreadsheet=10,
-    init_pressure=101325,
-    relative_humidity=50,
     interior_temperature=20,
     exterior_temperature=20,
-    adiabatic=False,
-    lower_oxygen_limit=0.1,
-    max_time_step=10,
 )
+
 # %%
-# Step 3: Define Material Properties
-# ----------------------------------
-# Material properties define the thermal characteristics of surfaces in our compartments. The
-# :class:`~pycfast.Material` class is the equivalent of the CEdit simulation settings tab but
-# programmatically defined.
+# Materials
+# ---------
+# :class:`~pycfast.Material` defines the thermal properties of a surface, here gypsum board.
 #
-# .. figure:: /_static/images/cedit-material-properties-tab.png
+# .. image:: /_static/images/cedit-material-properties-tab.png
 #    :alt: CEdit Material Properties Tab
 #    :width: 800px
-#
-#
-# Here we define gypsum board, which is commonly used for walls and ceilings.
 
 gypsum_board = Material(
     id="Gypboard",
     material="Gypsum Board",
     conductivity=0.16,
-    density=480,
-    specific_heat=1,
-    thickness=0.015,
+    density=790,
+    specific_heat=0.9,
+    thickness=0.016,
     emissivity=0.9,
 )
 
 # %%
-# Step 4: Create Compartment
-# --------------------------
-# Compartment represent the physical spaces in our building. The
-# :class:`~pycfast.Compartment` class is the equivalent of the CEdit compartment tab
-# but programmatically defined.
+# Compartments
+# ------------
+# :class:`~pycfast.Compartment` defines a room. The building has one room per floor.
 #
-# .. figure:: /_static/images/cedit-compartments-tab.png
+# .. image:: /_static/images/cedit-compartments-tab.png
 #    :alt: CEdit Compartment Tab
 #    :width: 800px
-#
-#
-# We'll create two 10×10×10 meter rooms stacked vertically.
 
-ground_level = Compartment(
-    id="Comp 1",
-    depth=10.0,
-    height=10.0,
-    width=10.0,
+ground_floor = Compartment(
+    id="Ground floor",
+    width=5,
+    depth=4,
+    height=2.5,
     ceiling_mat_id="Gypboard",
-    ceiling_thickness=0.01,
+    ceiling_thickness=0.016,
     wall_mat_id="Gypboard",
-    wall_thickness=0.01,
+    wall_thickness=0.016,
     floor_mat_id="Gypboard",
-    floor_thickness=0.01,
-    origin_x=0,
-    origin_y=0,
-    origin_z=0,
+    floor_thickness=0.016,
 )
 
-upper_level = Compartment(
-    id="Comp 2",
-    depth=10.0,
-    height=10.0,
-    width=10.0,
+upper_floor = Compartment(
+    id="Upper floor",
+    width=5,
+    depth=4,
+    height=2.5,
     ceiling_mat_id="Gypboard",
-    ceiling_thickness=0.01,
+    ceiling_thickness=0.016,
     wall_mat_id="Gypboard",
-    wall_thickness=0.01,
+    wall_thickness=0.016,
     floor_mat_id="Gypboard",
-    floor_thickness=0.01,
-    origin_x=0,
-    origin_y=0,
-    origin_z=10,
+    floor_thickness=0.016,
+    origin_z=2.5,
 )
 
 # %%
-# Step 5: Define Ventilation Systems
-# ----------------------------------
-# As before, we'll create three types of ventilation:
+# Vents
+# -----
+# CFAST has three types of vents. Here, the front door is open, a stairwell connects the two
+# floors, and a fan extracts air from the upper floor.
 #
 # .. list-table::
 #    :widths: 33 33 34
 #    :header-rows: 1
 #
-#    * - **Wall vents**
-#      - **Ceiling/floor vents**
-#      - **Mechanical vents**
-#    * - Natural ventilation through openings in walls
-#      - Natural ventilation between compartments
-#      - Forced ventilation systems
+#    * - :class:`~pycfast.WallVent`
+#      - :class:`~pycfast.CeilingFloorVent`
+#      - :class:`~pycfast.MechanicalVent`
+#    * - Doors, windows and leaks
+#      - Openings between two floors
+#      - Fans
 #    * - .. figure:: /_static/images/cedit-wall-vents-tab.png
 #           :alt: CEdit Wall Vents Tab
 #           :width: 200px
@@ -142,283 +121,203 @@ upper_level = Compartment(
 #      - .. figure:: /_static/images/cedit-mechanical-ventilation-tab.png
 #           :alt: CEdit Mechanical Ventilation Tab
 #           :width: 200px
-#
-# We'll use the :class:`~pycfast.MechanicalVent`, :class:`~pycfast.CeilingFloorVent`,
-# and :class:`~pycfast.WallVent` classes to define our vents.
 
-# Wall vent connecting first compartment to outside
-
-wall_vent = WallVent(
-    id="WallVent_1",
-    comps_ids=("Comp 1", "OUTSIDE"),
-    bottom=0.02,
-    height=0.3,
-    width=0.2,
+front_door = WallVent(
+    id="Front door",
+    comps_ids=("Ground floor", "OUTSIDE"),
+    bottom=0,
+    height=2,
+    width=0.9,
     face="FRONT",
-    offset=0.47,
+    offset=2,
 )
-ceiling_floor_vents = CeilingFloorVent(
-    id="CeilFloorVent_1",
-    comps_ids=("Comp 2", "Comp 1"),
-    area=0.01,
+stairwell = CeilingFloorVent(
+    id="Stairwell",
+    comps_ids=("Upper floor", "Ground floor"),
+    area=2,
     shape="SQUARE",
-    offsets=(0.84, 0.86),
+    offsets=(4, 3),
 )
 
-mechanical_vents = MechanicalVent(
-    id="mech",
-    comps_ids=("OUTSIDE", "Comp 1"),
-    area=(1.2, 10),
-    heights=(1, 1),
-    orientations=("HORIZONTAL", "HORIZONTAL"),
-    flow=1,
-    cutoffs=(250, 300),
-    offsets=(0, 0.6),
-    filter_time=1.2,
-    filter_efficiency=5,
+exhaust_fan = MechanicalVent(
+    id="Exhaust fan",
+    comps_ids=("Upper floor", "OUTSIDE"),
+    area=(0.04, 0.04),
+    heights=(2.2, 2.2),
+    flow=0.05,
 )
 
 # %%
-# Step 6: Define Fire Sources
-# ---------------------------
-# Fire sources represent the combustion processes in our simulation. The
-# :class:`~pycfast.Fire` class is the equivalent of the CEdit fires tab
-# but programmatically defined.
+# Fire
+# ----
+# :class:`~pycfast.Fire` defines the fuel and the heat release rate over time. This propane
+# fire grows to 500 kW in 4 minutes and stops after 11 minutes. The columns of ``data_table`` are described
+# in :class:`~pycfast.FireDefinition`.
 #
-# .. figure:: /_static/images/cedit-fires-tab.png
+# .. image:: /_static/images/cedit-fires-tab.png
 #    :alt: CEdit Fire Tab
 #    :width: 800px
-#
-#
-# Here we define a propane fire with specific chemical composition and heat release characteristics.
 
 propane_fire = Fire(
     id="Propane",
-    comp_id="Comp 1",
+    comp_id="Ground floor",
     fire_id="Propane_Fire",
-    location=(0.3, 0.3),
-    carbon=5,
-    chlorine=2,
+    location=(1.5, 2),
+    carbon=3,
     hydrogen=8,
-    nitrogen=1,
-    oxygen=0,
-    heat_of_combustion=100,
+    heat_of_combustion=46300,
     radiative_fraction=0.3,
-    data_table=[
-        [0, 0, 0, 0.3, 0.008021683, 0.02, 0, 0, 0],  # t=0s
-        [30, 10, 0, 0.3, 0.008021683, 0.02, 0, 0, 0],  # t=30s
-        [60, 40, 0, 0.3, 0.008021683, 0.02, 0, 0, 0],  # t=60s
-        [90, 90, 0, 0.3, 0.008021683, 0.02, 0, 0, 0],  # t=90s
-        [120, 160, 0, 0.3, 0.008021683, 0.02, 0, 0, 0],  # t=120s
-        [150, 250, 0, 0.3, 0.008021683, 0.02, 0, 0, 0],  # t=150s
-        [180, 360, 0, 0.3, 0.008021683, 0.02, 0, 0, 0],  # t=180s
-        [210, 490, 0, 0.3, 0.008021683, 0.02, 0, 0, 0],  # ...
-        [240, 640, 0, 0.3, 0.008021683, 0.02, 0, 0, 0],
-        [270, 810, 0, 0.3, 0.008021683, 0.02, 0, 0, 0],
-        [300, 999.9999, 0, 0.3, 0.008021683, 0.02, 0, 0, 0],
-        [600, 1000, 0, 0.3, 0.008021683, 0.02, 0, 0, 0],
-        [601, 810, 0, 0.3, 0.008021683, 0.02, 0, 0, 0],
-        [602, 640, 0, 0.3, 0.008021683, 0.02, 0, 0, 0],
-        [603, 490, 0, 0.3, 0.008021683, 0.02, 0, 0, 0],
-        [604, 360, 0, 0.3, 0.008021683, 0.02, 0, 0, 0],
-        [605, 250, 0, 0.3, 0.008021683, 0.02, 0, 0, 0],
-        [606, 160, 0, 0.3, 0.008021683, 0.02, 0, 0, 0],
-        [607, 90, 0, 0.3, 0.008021683, 0.02, 0, 0, 0],
-        [608, 40, 0, 0.3, 0.008021683, 0.02, 0, 0, 0],
-        [609, 10, 0, 0.3, 0.008021683, 0.02, 0, 0, 0],
-        [610, 0, 0, 0.3, 0.008021683, 0.02, 0, 0, 0],
-        [620, 0, 0, 0.3, 0.008021683, 0.02, 0, 0, 0],
-    ],
+    data_table={
+        "TIME": [0, 60, 120, 180, 240, 600, 660],  # s
+        "HRR": [0, 30, 125, 280, 500, 500, 0],  # kW
+        "HEIGHT": 0.3,  # m
+        "AREA": 0.3,  # m²
+        "CO_YIELD": 0.008,
+        "SOOT_YIELD": 0.02,
+        "HCN_YIELD": 0,
+        "HCL_YIELD": 0,
+        "TRACE_YIELD": 0,
+    },
 )
 
 # %%
-# Step 7: Add Device
-# ------------------
-# Device allow us to monitor conditions at specific locations. The
-# :class:`~pycfast.Device` class is the equivalent of the CEdit devices tab but
-# programmatically defined.
+# Target
+# ------
+# :class:`~pycfast.Device` measures the conditions at a point. It also has helpers for
+# :meth:`heat detectors <pycfast.Device.create_heat_detector>`,
+# :meth:`smoke detectors <pycfast.Device.create_smoke_detector>` and
+# :meth:`sprinklers <pycfast.Device.create_sprinkler>`.
 #
-# .. figure:: /_static/images/cedit-targets-tab.png
+# .. image:: /_static/images/cedit-targets-tab.png
 #    :alt: CEdit Target Tab
 #    :width: 800px
-#
-#
-# The :class:`~pycfast.Device` class has classmethods to help create common device types:
-#
-# * :meth:`~pycfast.Device.create_target`: equivalent of target device
-# * :meth:`~pycfast.Device.create_heat_detector`: equivalent of heat detector device
-# * :meth:`~pycfast.Device.create_smoke_detector`: equivalent of smoke detector device
-# * :meth:`~pycfast.Device.create_sprinkler`: equivalent of sprinkler device
-#
-# Here we add a target device to measure thermal conditions.
+
 target = Device.create_target(
     id="Target_1",
-    comp_id="Comp 1",
-    location=(0.5, 0.5, 0),
-    type="CYLINDER",
+    comp_id="Ground floor",
+    location=(3.5, 2, 2.4),
+    type="PLATE",
     material_id="Gypboard",
-    surface_orientation="CEILING",
-    thickness=0.01,
-    temperature_depth=0.01,
-    depth_units="M",
+    surface_orientation="FLOOR",
 )
 
 # %%
-# Step 8: Create and Run the CFAST Model
-# --------------------------------------
-# Now we'll create a complete :class:`~pycfast.CFASTModel` with all our components and
-# run the simulation. After running, we'll explore how to access and analyze the
-# results.
+# Create the Model
+# ----------------
+# Assemble the components with :class:`~pycfast.CFASTModel`.
 
 model = CFASTModel(
     simulation_environment=simulation_env,
     material_properties=[gypsum_board],
-    compartments=[ground_level, upper_level],
-    wall_vents=[wall_vent],
-    ceiling_floor_vents=[ceiling_floor_vents],
-    mechanical_vents=[mechanical_vents],
+    compartments=[ground_floor, upper_floor],
+    wall_vents=[front_door],
+    ceiling_floor_vents=[stairwell],
+    mechanical_vents=[exhaust_fan],
     fires=[propane_fire],
     devices=[target],
     file_name="example_simulation.in",
-    cfast_exe="cfast",
-    extra_arguments=["-f"],
 )
-
-# %%
-# Use the :meth:`~pycfast.CFASTModel.summary` method to print a summary of the model
-# configuration.
 
 model.summary()
 
 # %%
-# You can also save to the disk the CFAST model input file with the
-# :meth:`~pycfast.CFASTModel.save` method and view its contents with
-# :meth:`~pycfast.CFASTModel.view_cfast_input_file` (not necessary to run the
-# simulation, as the model will be saved automatically when you run it, but useful if
-# you want to inspect the generated input file or run it manually with CFAST).
+# :meth:`~pycfast.CFASTModel.save` writes the input file. This step is optional, since
+# :meth:`~pycfast.CFASTModel.run` also does it.
 
 model.save()
 
 model.view_cfast_input_file()
 
 # %%
-# The :meth:`~pycfast.CFASTModel.run` method returns a dictionary containing
-# :class:`~pandas.DataFrame` for each CFAST output file. This makes it easy to analyze
-# and visualize the simulation results using familiar pandas methods and matplotlib.
+# Run the Simulation
+# ------------------
+# :meth:`~pycfast.CFASTModel.run` returns a dictionary with one :class:`~pandas.DataFrame` per
+# CFAST output file.
 
-results = model.run(
-    verbose=True,
-    timeout=None,
-)
+results = model.run()
 
 # %%
-# Available Output Files
-# ^^^^^^^^^^^^^^^^^^^^^^
+# CFAST also writes a ``.smv`` file next to the input file. You can open it with Smokeview to
+# see the simulation in 3D. The video shows the gas temperature over the 15 minutes.
 #
-# Each simulation generates several CSV files with different types of data:
+# .. raw:: html
 #
-# .. list-table::
-#    :header-rows: 1
-#    :widths: 20 80
-#
-#    * - Key
-#      - Description
-#    * - ``'zone'``
-#      - Complete zone data including temperatures, pressures, and fire parameters
-#    * - ``'devices'``
-#      - Target device responses (temperatures, heat fluxes)
-#    * - ``'vents'``
-#      - Ventilation mass flows through each vent
-#    * - ``'compartments'``
-#      - Detailed compartment conditions for all species
-#    * - ``'walls'``
-#      - Wall surface temperatures
-#    * - ``'masses'``
-#      - Species mass tracking over time
+#    <video controls loop muted playsinline width="100%"
+#     aria-label="Smokeview video of the two floors filling with hot smoke"
+#     poster="../_static/images/smokeview-basic-usage.png">
+#      <source src="../_static/images/smokeview-basic-usage.mp4" type="video/mp4">
+#    </video>
 
 # %%
-# Step 9: Analyzing Simulation Results
-# ------------------------------------
-#
-# Below is a small example of comparing the Expected HRR and the Actual HRR using
-# matplotlib and pandas, though you're free to use any Python data analysis tools in
-# the ecosystem!
+# Plot Some Results
+# -----------------
+# CFAST splits each room into two layers, hot smoke above clearer air. One plot is enough to
+# follow them: the white line is the bottom of the smoke, and the color is the temperature.
 
-# %%
 import matplotlib.pyplot as plt
+import numpy as np
 
 df = results["compartments"]
 
-plt.figure(figsize=(10, 6))
-plt.plot(df["Time"], df["HRR_1"], label="HRR Actual", color="tab:red", linewidth=2)
-plt.plot(
-    df["Time"],
-    df["HRR_E1"],
-    label="HRR Expected",
-    color="tab:blue",
-    linestyle="--",
-    linewidth=2,
-)
-plt.title("Heat Release Rate in Compartment 1")
-plt.xlabel("Time (s)")
-plt.ylabel("Heat Release Rate (kW)")
-plt.legend()
-plt.xlim(0, 1500)
-plt.grid(True, linestyle="--", alpha=0.7)
-plt.tight_layout()
+heights = np.linspace(0, ground_floor.height, 200)
+in_smoke = heights[:, np.newaxis] > df["HGT_1"].to_numpy()
+temperature = np.where(in_smoke, df["ULT_1"], df["LLT_1"])
+
+fig, ax = plt.subplots(figsize=(9, 4.5), layout="constrained")
+image = ax.pcolormesh(df["Time"], heights, temperature, cmap="inferno")
+fig.colorbar(image, ax=ax, label="Gas temperature (°C)")
+ax.plot(df["Time"], df["HGT_1"], color="white", linewidth=2)
+
+for event_time, event in [(240, "Fire at 500 kW"), (660, "Fire out")]:
+    ax.axvline(event_time, color="white", linestyle="--", linewidth=1)
+    ax.text(event_time + 8, 0.1, event, color="white")
+ax.text(430, 1.8, "Smoke", ha="center", fontsize=13)
+ax.text(430, 0.6, "Clearer air", ha="center", fontsize=13, color="white")
+ax.set(xlabel="Time (s)", ylabel="Height (m)", title="Smoke on the ground floor")
+
 plt.show()
 
 # %%
-# Step 10: Updating the model
-# ----------------------------
-# You can update any part of the model after its creation with the ``update_*`` methods
-# (e.g., :meth:`~pycfast.CFASTModel.update_fire_params`). For example, to change the
-# fire's radiative fraction, you can do:
+# The smoke goes down to about 1.2 m in two minutes, then leaves through the door and the
+# stairwell. It exceeds 250 °C before the fire stops.
 
 # %%
-# Original model
+# Change the Model
+# ----------------
+# The ``update_*`` methods return a new model and leave the original one unchanged.
+
 model.fires
 
 # %%
-# Updated model
+
 new_model = model.update_fire_params(fire="Propane", radiative_fraction=0.4)
 new_model.fires
 
 # %%
-# You can also add additional components to an existing model with
-# :meth:`~pycfast.CFASTModel.add`. For example, to add another
-# target device:
+# :meth:`~pycfast.CFASTModel.add` adds a component in the same way.
 
-# %%
-# Original model devices
 for device in model.devices:
     print(device)
 
 # %%
-# Adding a new device
+
 new_device = Device.create_target(
     id="Target_2",
-    comp_id="Comp 2",
-    location=(0.5, 0.5, 0.5),
-    type="CYLINDER",
+    comp_id="Upper floor",
+    location=(2.5, 2, 2.4),
+    type="PLATE",
     material_id="Gypboard",
-    surface_orientation="CEILING",
-    thickness=0.01,
-    temperature_depth=0.01,
-    depth_units="M",
+    surface_orientation="FLOOR",
 )
 
 updated_model = model.add(new_device)
 
-# %%
-# And now the updated model has both devices
 for device in updated_model.devices:
     print(device)
 
 # %%
-# Cleanup
-# -------
-# Finally, we clean up the temporary files generated during the simulation.
+# Clean Up
+# --------
 
 import glob
 import os

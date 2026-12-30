@@ -3,283 +3,310 @@
 04 Sensitivity Analysis
 =======================
 
-This example demonstrates how to perform sensitivity analysis on CFAST fire simulation
-models using the SALib library. We'll use Sobol indices to quantify parameter
-importance and visualize the results.
+An electrical cabinet burns in a small ventilated room, and a backup cable runs below the
+ceiling. Several inputs of this scenario are uncertain, such as the power of the fire or the
+flow of the fans. We want to understand which ones decide whether the cable survives. We rank
+them with Sobol indices, computed with `SALib <https://salib.readthedocs.io>`_.
+
+Requires: pycfast, SALib, matplotlib
 """
 
-# %%
-# Step 1: Import Required Libraries
-# ---------------------------------
-# We'll import:
-#
-# - **NumPy**: For generating parameter ranges and arrays
-# - **Pandas**: For organizing and analyzing simulation results
-# - **Matplotlib**: For visualizing the generated data
-# - **SALib**: For performing sensitivity analysis (see :func:`~SALib.sample.sobol.sample` and :func:`~SALib.analyze.sobol.analyze`)
-# - **PyCFAST**: For parsing and running CFAST models (see :func:`~pycfast.parsers.parse_cfast_file` and :meth:`~pycfast.CFASTModel.run`)
+import tempfile
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
-import pandas as pd
-from matplotlib.ticker import FormatStrFormatter
 from SALib.analyze import sobol as sobol_analyze
 from SALib.sample import sobol as sobol_sample
 
 from pycfast.parsers import parse_cfast_file
 
 # %%
-# Step 2: Load Base Model
-# -----------------------
-# For this example, we'll use a predefined CFAST input file as our base model.
-# You can replace this with your own model file. We'll use
-# :func:`~pycfast.parsers.parse_cfast_file` to load the
-# `USN_Hawaii_Test_03.in <https://github.com/firemodels/cfast/blob/master/Validation/High_Bay/USN_Hawaii_Test_03.in>`_ input file.
+# Load the Model
+# --------------
+# The input file describes a closed room of 5 m x 4 m x 3 m. One fan blows fresh air in
+# near the floor, and another one extracts the same flow near the ceiling. The fire
+# burns at the top of the cabinet, 2 m above the floor. This Smokeview image shows the
+# gas temperature after 20 minutes. The black line is the cable, 40 cm below the
+# ceiling.
+#
+# .. image:: /_static/images/smokeview-cabinet-room.png
+#    :alt: The electrical room in Smokeview, with the fire, the cable and the two fans
+#    :width: 800px
 
-model = parse_cfast_file("data/USN_Hawaii_Test_03.in", "sensitivity_analysis.in")
-
-# %%
-# The parsed model is displayed below.
-
+model = parse_cfast_file("data/cabinet_room.in")
 model.summary()
 
 # %%
-# Step 3: Define the Problem for Sensitivity Analysis
-# ----------------------------------------------------
-# We specify which parameters to analyze and their realistic ranges.
-# For this example, we focus on four key parameters:
+# Choose the Uncertain Inputs
+# ---------------------------
+# The ranges below are plausible values. In a real study, they come from the cabinets
+# and the ventilation of the building. The distance is measured horizontally between the
+# fire and the cable.
 #
-# 1. **Heat of combustion**: Energy released per unit mass of fuel (affects fire intensity)
-# 2. **Radiative fraction**: Fraction of fire energy released as radiation (affects heat transfer)
-# 3. **Target thickness**: Material thickness of temperature measurement targets
-# 4. **Target emissivity**: Surface radiation properties of targets
-#
-# Each parameter gets a range of realistic values to explore during the analysis.
+# The flow of a fan is often given in air changes per hour. The volume of the room is
+# :math:`5 \times 4 \times 3 = 60` m³, so a flow of 0.1 m³/s renews the air
+# :math:`0.1 \times 3600 / 60 = 6` times per hour. In the same way, 0.6 m³/s gives 36 air changes per hour.
 
 problem = {
-    "num_vars": 4,
     "names": [
-        "heat_of_combustion",
-        "radiative_fraction",
-        "target_thickness",
-        "target_emissivity",
+        "Peak fire power (kW)",
+        "Time to peak (s)",
+        "Radiative fraction",
+        "Ventilation flow (m³/s)",
+        "Cable distance (m)",
     ],
     "bounds": [
-        [100, 50000],
-        [0.1, 0.8],
-        [0.10, 0.60],
-        [0.8, 0.95],
+        [100, 700],
+        [480, 960],
+        [0.3, 0.55],
+        [0.1, 0.6],
+        [0.5, 3.0],
     ],
+    "num_vars": 5,
 }
 
 # %%
-# Below you can see the defined parameters and their ranges for the sensitivity analysis.
-for i, name in enumerate(problem["names"]):
-    bounds = problem["bounds"][i]
-    print(f"{name}: [{bounds[0]}, {bounds[1]}]")
-
-# %%
-# Step 4: Generate Parameter Samples
-# ------------------------------------
-# We use Sobol sequences to create well-distributed parameter combinations.
-# The number of samples affects accuracy but also computational time.
-
-N = 64  # Number of samples (will generate N*(2*num_vars+2) total samples)
-param_values = sobol_sample.sample(problem, N)
-
-print(f"Generated {len(param_values)} parameter combinations")
-print(f"Sample shape: {param_values.shape}")
-
-df_samples = pd.DataFrame(param_values, columns=problem["names"])
-
-# %%
-# First 5 parameter combinations
-df_samples.head()
-
-# %%
-# Step 5: Run Model Evaluations
-# ------------------------------
-# Now we run CFAST simulations for each parameter combination. This is the
-# most time-consuming step as we need to:
+# Describe the Fire
+# -----------------
+# The fire follows the profile that NUREG/CR-6850 recommends for electrical cabinets
+# [1]_, an average of 22 fire tests. It grows for 12 minutes, then stays 8 minutes at its
+# peak power :math:`\dot{Q}_{peak}`. During the growth, the power follows the square of
+# time, where :math:`\tau` is the time to reach the peak:
 #
-# - Modify the model with each parameter set using :meth:`~pycfast.CFASTModel.update_fire_params` and :meth:`~pycfast.CFASTModel.update_material_params`
-# - Run the CFAST simulation with :meth:`~pycfast.CFASTModel.run`
-# - Extract and store the output values
+# .. math::
+#
+#    \dot{Q}(t) = \dot{Q}_{peak} \left(\frac{t}{\tau}\right)^2
+#
+# The fire then goes out in 19 minutes, the value used with this profile in NUREG-2230
+# [2]_, a more recent report.
+#
+# NUREG/CR-6850 also gives the duration of the growth and of the steady burning in each
+# test. The gray curves are not measurements. We rebuild them from these durations, with
+# the same :math:`t^2` growth.
 
-outputs = []
+# Growth and steady burning of each test, in minutes (NUREG/CR-6850, table G-2)
+growth_times = [7, 6, 10, 14, 8, 8, 18, 10, 10, 10, 18]
+growth_times += [11, 12, 13, 16, 16, 17, 11, 4, 9, 10, 12]
+steady_times = [8, 11, 8, 3, 9, 17, 7, 20, 10, 20, 2]
+steady_times += [10, 2, 14, 0, 0, 0, 0, 14, 2, 0, 0]
 
-for i, params in enumerate(param_values):
-    if i % 50 == 0:
-        print(
-            f"Sample {i}/{len(param_values)}: "
-            f"hoc={params[0]}, rf={params[1]}, thickness={params[2]}, emissivity={params[3]}"
-        )
+growth = np.linspace(0, 1, 50)
 
-    temp_model = model.update_fire_params(
-        fire="Hawaii_03_Fire",
-        heat_of_combustion=params[0],
-        radiative_fraction=params[1],
+fig, ax = plt.subplots(figsize=(9, 4.5), layout="constrained")
+for growth_time, steady_time in zip(growth_times, steady_times, strict=True):
+    (test_line,) = ax.plot(
+        [*(growth * growth_time), growth_time + steady_time],
+        [*(growth**2 * 100), 100],
+        color="0.7",
+        linewidth=1,
     )
-    temp_model = temp_model.update_material_params(
-        material="STEELSHT",
-        thickness=params[2],
-        emissivity=params[3],
-    )
-
-    results = temp_model.run()
-    max_target_temp = results["devices"]["TRGSURT_1"].max()
-
-    outputs.append(max_target_temp)
-
-Y = np.array(outputs)
-print(f"Completed {len(outputs)} model evaluations")
-print(f"Output shape: {Y.shape}")
-
-# %%
-# Step 6: Perform Sobol Sensitivity Analysis
-# --------------------------------------------
-# We calculate Sobol indices to quantify parameter importance:
-#
-# - **First-order indices (S1)**: Direct effect of each parameter alone
-# - **Total-order indices (ST)**: Total effect including interactions with other parameters
-# - **Interaction effects (ST - S1)**: How much parameters interact with each other
-#
-# Higher values indicate greater influence on the simulation output.
-
-Si = sobol_analyze.analyze(problem, np.array(Y))
-
-# %%
-# First-order indices (S1):
-for i, param_name in enumerate(problem["names"]):
-    print(f"{param_name}: {Si['S1'][i]:.4f}")
-
-# %%
-# Total-order indices (ST):
-for i, param_name in enumerate(problem["names"]):
-    print(f"{param_name}: {Si['ST'][i]:.4f}")
-
-# %%
-# Step 7: Visualize Sensitivity Results
-# ---------------------------------------
-# The bar charts show:
-#
-# - **Left panel**: First-order effects (direct parameter influence)
-# - **Right panel**: Total effects (including parameter interactions)
-# - **Error bars**: Confidence intervals for the estimates
-#
-# Parameters with higher bars have greater influence on the simulation output.
-# Large differences between S1 and ST indicate significant parameter interactions.
-
-plt.style.use("seaborn-v0_8-whitegrid")
-
-fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(14, 6), constrained_layout=True)
-
-names = problem["names"]
-x = np.arange(len(names))
-
-S1 = np.asarray(Si["S1"])
-S1_conf = np.asarray(Si["S1_conf"])
-ST = np.asarray(Si["ST"])
-ST_conf = np.asarray(Si["ST_conf"])
-
-cmap = plt.get_cmap("tab10")
-bar_width = 0.6
-
-ymax_candidate = np.nanmax([S1 + S1_conf, ST + ST_conf])
-ymax = (
-    float(np.clip(ymax_candidate + 0.06, 0, 1.0))
-    if not np.isnan(ymax_candidate)
-    else 1.0
+test_line.set_label("NUREG/CR-6850 tests, until the decay starts")
+ax.plot(
+    [*(growth * 12), 20, 39],
+    [*(growth**2 * 100), 100, 0],
+    color="#0B3354",
+    linewidth=3,
+    label="NUREG recommended profile",
 )
-ymin = 0.0
-
-ax1.bar(x, S1, width=bar_width, color=cmap(0), edgecolor="black", alpha=0.9)
-ax1.errorbar(
-    x, S1, yerr=S1_conf, fmt="none", ecolor="black", capsize=5, elinewidth=1.25
+for x, stage in [(6, "Growth"), (16, "Steady burning"), (29.5, "Decay")]:
+    ax.text(x, 106, stage, ha="center", fontsize=12)
+ax.vlines([12, 20], 0, 115, color="black", linewidth=1, linestyle=":")
+ax.set(
+    xlabel="Time (min)",
+    ylabel="Share of the peak power (%)",
+    title="Heat release rate of an electrical cabinet fire",
+    xlim=(0, 40),
+    ylim=(0, 115),
 )
-ax1.set_title("First-order Sensitivity Indices (S1)", fontsize=14)
-ax1.set_ylabel("Sensitivity Index", fontsize=12)
-ax1.set_xlabel("Parameter", fontsize=12)
-ax1.set_xticks(x)
-ax1.set_xticklabels(names, rotation=45, ha="right", fontsize=10)
-ax1.set_ylim(ymin, ymax)
-ax1.grid(which="major", axis="y", linestyle="--", alpha=0.4)
+ax.grid(alpha=0.3)
+ax.legend(loc="lower left", bbox_to_anchor=(0.31, 0.02))
 
-for i, v in enumerate(S1):
-    if np.isnan(v):
-        txt = "nan"
-    else:
-        txt = f"{v:.2f} ± {S1_conf[i]:.2f}"
-    ax1.text(
-        i,
-        (v if not np.isnan(v) else 0) + (0.02 if not np.isnan(v) else 0.01),
-        txt,
-        ha="center",
-        fontsize=9,
-    )
-
-ax2.bar(x, ST, width=bar_width, color=cmap(1), edgecolor="black", alpha=0.9)
-ax2.errorbar(
-    x, ST, yerr=ST_conf, fmt="none", ecolor="black", capsize=5, elinewidth=1.25
-)
-ax2.set_title("Total-order Sensitivity Indices (ST)", fontsize=14)
-ax2.set_ylabel("Sensitivity Index", fontsize=12)
-ax2.set_xlabel("Parameter", fontsize=12)
-ax2.set_xticks(x)
-ax2.set_xticklabels(names, rotation=45, ha="right", fontsize=10)
-ax2.set_ylim(ymin, ymax)
-ax2.grid(which="major", axis="y", linestyle="--", alpha=0.4)
-
-for i, v in enumerate(ST):
-    if np.isnan(v):
-        txt = "nan"
-    else:
-        txt = f"{v:.2f} ± {ST_conf[i]:.2f}"
-    ax2.text(
-        i,
-        (v if not np.isnan(v) else 0) + (0.02 if not np.isnan(v) else 0.01),
-        txt,
-        ha="center",
-        fontsize=9,
-    )
-
-ax1.yaxis.set_major_formatter(FormatStrFormatter("%.2f"))
-ax2.yaxis.set_major_formatter(FormatStrFormatter("%.2f"))
-
-for ax in (ax1, ax2):
-    ax.axhline(0, color="gray", linewidth=0.8)
-    ax.set_ylim(bottom=ymin)
-
-plt.suptitle("Sobol Sensitivity Indices with 95% Confidence Intervals", fontsize=16)
 plt.show()
 
-interaction_effects = ST - S1
-print("Interaction Effects (ST - S1):")
-for i, param_name in enumerate(names):
-    val = interaction_effects[i]
-    if np.isnan(val):
-        print(f"{param_name}: nan")
-    else:
-        tag = "(interactions dominant)" if val > 0.05 else ""
-        print(f"{param_name}: {val:.3f}{tag}")
+# %%
+# The growth lasts 4 to 18 minutes in the tests. We keep the shape of the recommended
+# profile, but let the growth vary between 8 and 16 minutes.
 
 # %%
-# Cleanup
-# -------
-# CFAST generates temporary output files during simulation runs. We clean
-# these up to keep the workspace tidy and avoid confusion with future runs.
+# Run the Simulations
+# -------------------
+# Each simulation has its own fire curve, ventilation flow and cable position.
 
-import glob
-import os
+base_curve = model.fires[0].to_dataframe()
+cabinet_x, cabinet_y = model.fires[0].location
+cable_height = model.devices[0].location[2]
 
-files_to_remove = glob.glob("sensitivity_analysis*")
 
-for file in files_to_remove:
-    if os.path.exists(file):
-        os.remove(file)
-        print(f"Removed {file}")
+def cabinet_fire(peak_power, time_to_peak):
+    """Return the fire table for the given peak power (kW) and growth time (s)."""
+    growth = np.linspace(0, 1, 9)
+    time = [*(growth * time_to_peak), time_to_peak + 8 * 60, time_to_peak + 27 * 60]
+    power = [*(growth**2 * peak_power), peak_power, 0]
+    constant_columns = base_curve.iloc[0].to_dict()
+    return {**constant_columns, "TIME": time, "HRR": power}
 
-if files_to_remove:
-    print("Cleanup completed!")
-else:
-    print("No files to clean up.")
+
+def run_cabinet_fire(parameters):
+    """Run CFAST with the given inputs and return the results."""
+    peak_power, time_to_peak, radiative_fraction, flow, distance = parameters
+
+    sample_model = (
+        model.update_fire_params(
+            fire="Cabinet",
+            data_table=cabinet_fire(peak_power, time_to_peak),
+            radiative_fraction=radiative_fraction,
+        )
+        .update_mechanical_vent_params(vent="Supply", flow=flow)
+        .update_mechanical_vent_params(vent="Exhaust", flow=flow)
+        .update_device_params(
+            device="Cable", location=(cabinet_x + distance, cabinet_y, cable_height)
+        )
+    )
+    with tempfile.TemporaryDirectory() as run_dir:
+        return sample_model.run(file_name=str(Path(run_dir) / "sample.in"))
+
+
+def peak_cable_temperature(parameters):
+    """Return the highest temperature inside the cable (°C)."""
+    return run_cabinet_fire(parameters)["devices"]["TRGINT_1"].max()
+
+
+# %%
+# SALib [3]_ [4]_ draws the samples with a Sobol sequence, which covers the ranges more
+# evenly than random values. The number of simulations is :math:`N (D + 2)`, where
+# :math:`D = 5` is the number of inputs and :math:`N = 64` the base size that we choose.
+# This gives 448 simulations. Each one has its own temporary directory, so four of them
+# can run at the same time.
+
+samples = sobol_sample.sample(problem, 64, calc_second_order=False, seed=0)
+
+with ThreadPoolExecutor(max_workers=4) as pool:
+    temperatures = np.array(list(pool.map(peak_cable_temperature, samples)))
+
+# %%
+# The insulation of a cable is either thermoplastic, like PVC, which melts when it is
+# heated, or thermoset, like cross-linked polyethylene, which does not melt and resists
+# better. NUREG/CR-6850 [1]_ gives damage temperatures of 205 °C for the first type and
+# 330 °C for the second one. We assume a thermoplastic cable, and compare 205 °C with the
+# highest temperature 1.5 mm below its surface.
+
+DAMAGE_TEMPERATURE = 205  # °C
+
+print(f"{len(samples)} simulations")
+print(f"Temperatures from {temperatures.min():.0f} to {temperatures.max():.0f} °C")
+print(f"Cable damaged in {np.mean(temperatures > DAMAGE_TEMPERATURE):.0%} of the cases")
+
+# %%
+# With these ranges, the cable is damaged in about one case out of six. The question is
+# now which inputs make the difference.
+
+# %%
+# Rank the Inputs
+# ---------------
+# The cable temperature varies from one simulation to another. The total Sobol index of
+# an input is the share of this variance that involves the input, alone or combined with
+# others [5]_. An index close to zero means that the input has no effect. The sum of the
+# indices can be larger than 1, because an effect shared by two inputs is counted for
+# both.
+
+indices = sobol_analyze.analyze(problem, temperatures, calc_second_order=False, seed=0)
+
+ranking = np.argsort(indices["ST"])
+rows = np.arange(len(ranking))
+
+fig, ax = plt.subplots(figsize=(9, 3.6), layout="constrained")
+ax.errorbar(
+    indices["ST"][ranking],
+    rows,
+    xerr=indices["ST_conf"][ranking],
+    fmt="o",
+    markersize=9,
+    color="#0072B2",
+    elinewidth=2,
+)
+ax.set_yticks(rows, [problem["names"][i] for i in ranking])
+ax.set(
+    xlim=(-0.03, 1),
+    ylim=(-0.6, len(rows) - 0.4),
+    xlabel="Total Sobol index (the lines are 95% confidence intervals)",
+    title="Three inputs drive the temperature of the cable",
+)
+ax.grid(axis="x", alpha=0.3)
+
+plt.show()
+
+# %%
+# The power of the fire, the ventilation and the position of the cable all matter. Their
+# intervals overlap, so ranking these three would take more simulations. The growth time
+# and the radiative fraction are negligible in this room. A usual value is enough for
+# them, and the effort should go into the other three.
+
+# %%
+# Look at the Ventilation
+# -----------------------
+# The index does not say in which direction the ventilation acts. We run the same 600 kW
+# fire with three flows, and the cable 1 m away from the cabinet.
+
+PEAK_POWER = 600  # kW
+
+fig, ax = plt.subplots(figsize=(9, 5), layout="constrained")
+
+for flow, color in [(0.1, "#4C82B0"), (0.3, "#2F6695"), (0.6, "#0B3354")]:
+    results = run_cabinet_fire([PEAK_POWER, 720, 0.45, flow, 1.0])
+    time = results["devices"]["Time"] / 60
+    temperature = results["devices"]["TRGINT_1"]
+    reached_power = results["compartments"]["HRR_1"].max() / 1000
+
+    ax.plot(time, temperature, color=color, linewidth=2.5)
+    hottest = temperature.idxmax()
+    ax.annotate(
+        f"{flow} m³/s, fire reaches {reached_power:.0f} kW",
+        (time[hottest], temperature[hottest]),
+        xytext=(0, 7),
+        textcoords="offset points",
+        ha="center",
+    )
+
+ax.axhline(DAMAGE_TEMPERATURE, color="black", linewidth=1, linestyle="--")
+ax.text(0.5, DAMAGE_TEMPERATURE + 4, f"Cable damaged at {DAMAGE_TEMPERATURE} °C")
+ax.set(
+    xlabel="Time (min)",
+    ylabel="Temperature inside the cable (°C)",
+    title=f"The same {PEAK_POWER} kW fire with three ventilation flows",
+    xlim=(0, time.iloc[-1]),
+    ylim=(0, 280),
+)
+ax.grid(alpha=0.3)
+
+plt.show()
+
+# %%
+# More ventilation does not protect the cable, it heats it. The room is closed, so the
+# fire only gets the air brought by the fans. It never reaches 600 kW, and the lowest
+# flow limits it to about 100 kW. Stopping the fans is not always safe either, since a
+# fire that lacks air fills the room with unburned gases.
+
+# %%
+# References
+# ----------
+# .. [1] U.S. NRC and EPRI, "EPRI/NRC-RES Fire PRA Methodology for Nuclear Power Facilities,
+#    Volume 2: Detailed Methodology," NUREG/CR-6850, EPRI 1011989 (2005), tables 8-2 and G-2,
+#    https://www.nrc.gov/reading-rm/doc-collections/nuregs/contract/cr6850/v2
+#
+# .. [2] U.S. NRC and EPRI, "Methodology for Modeling Fire Growth and Suppression Response for
+#    Electrical Cabinet Fires in Nuclear Power Plants," NUREG-2230, EPRI 3002016051 (2020),
+#    section 4.2.4, https://www.nrc.gov/reading-rm/doc-collections/nuregs/staff/sr2230/index
+#
+# .. [3] J. Herman, W. Usher, "SALib: An Open-Source Python Library for Sensitivity Analysis,"
+#    Journal of Open Source Software 2 (2017) 97, https://doi.org/10.21105/joss.00097
+#
+# .. [4] T. Iwanaga, W. Usher, J. Herman, "Toward SALib 2.0: Advancing the Accessibility and
+#    Interpretability of Global Sensitivity Analyses," Socio-Environmental Systems Modelling
+#    4 (2022) 18155, https://doi.org/10.18174/sesmo.18155
+#
+# .. [5] A. Saltelli, P. Annoni, I. Azzini, F. Campolongo, M. Ratto, S. Tarantola, "Variance
+#    Based Sensitivity Analysis of Model Output. Design and Estimator for the Total
+#    Sensitivity Index," Computer Physics Communications 181 (2010) 259-270,
+#    https://doi.org/10.1016/j.cpc.2009.09.018

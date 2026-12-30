@@ -35,16 +35,16 @@ class WallVent(CFASTComponent):
         relative to the floor of the first compartment.
     bottom : float, optional
         Position of the bottom of the opening relative to the floor of the first compartment.
-        Default units: m, default value: 0 m.
+        A negative value is relative to its ceiling. Default units: m, default value: 0 m.
     height : float, optional
         Height of the opening relative to the bottom of the opening. Default units: m,
         default value: 0 m.
     width : float, optional
         The width of the opening. Default units: m, default value: 0 m.
     face : str
-        The wall on which the vent is positioned. Choices are Front, Rear, Right, Left and
-        are relative to the X-Z plane (Front and Rear faces are parallel to the X-axis;
-        left and right are parallel to the Y-axis).
+        The wall on which the vent is positioned. Choices are "FRONT",
+        "REAR", "RIGHT", "LEFT" and are relative to the X-Z plane (Front and Rear faces
+        are parallel to the X-axis; left and right are parallel to the Y-axis).
     offset : float, optional
         For visualization only, the horizontal distance between the near edge of the vent
         and the origin of the axis defined by the selected face in the first compartment.
@@ -52,6 +52,7 @@ class WallVent(CFASTComponent):
     open_close_criterion : str, optional
         The opening/closing can be controlled by a user-specified time, or by a user-specified
         target's surface temperature or incident heat flux. Options: "TIME", "TEMPERATURE", "FLUX".
+        Default value: "TIME".
     time : list[float], optional
         Time during the simulation at which to begin or end a change in the open fraction.
         For time-based opening changes, this is a series of time points associated with
@@ -60,9 +61,9 @@ class WallVent(CFASTComponent):
         Fraction between 0 and 1 of the vent width to indicate the vent is closed,
         partially-open, or fully-open at the associated time point. Default value: 1 (fully open).
     set_point : float, optional
-        The critical value at which the vent opening change will occur. If it is less than
-        or equal to zero, the default value of zero is taken. Can be temperature (°C) or
-        flux (kW/m²) depending on criterion.
+        The critical value at which the vent opening change will occur. Required when
+        ``open_close_criterion`` is "TEMPERATURE" or "FLUX". Can be temperature (°C)
+        or flux (kW/m²) depending on criterion.
     device_id : str, optional
         User-specified target ID used to calculate surface temperature or incident heat flux
         to trigger a vent opening change. Target placement is specified by the user as part
@@ -74,6 +75,9 @@ class WallVent(CFASTComponent):
         Opening fraction at the end of the simulation. The transition from the pre-activation
         fraction to the post-activation value is assumed to occur over one second beginning
         when the specified set point value is reached. Default value: 1 (fully open).
+    flow_coefficient : float, optional
+        Orifice coefficient of the vent, between 0 and 1. Default units: dimensionless,
+        default value: 0.7.
 
     Notes
     -----
@@ -120,6 +124,7 @@ class WallVent(CFASTComponent):
         device_id: str | None = None,  # trigger target ID for open/close criterion
         pre_fraction: float | None = 1,
         post_fraction: float | None = 1,
+        flow_coefficient: float | None = None,
     ):
         self.id = id
         self.comps_ids = comps_ids
@@ -135,9 +140,17 @@ class WallVent(CFASTComponent):
         self.device_id = device_id
         self.pre_fraction = pre_fraction
         self.post_fraction = post_fraction
+        self.flow_coefficient = flow_coefficient
 
         self._validate()
         self._initialized = True
+
+    @property
+    def _criterion(self) -> str | None:
+        """Use TIME, like CFAST, when time and fraction are given without a criterion."""
+        if self.open_close_criterion is None and self.time and self.fraction:
+            return "TIME"
+        return self.open_close_criterion
 
     def _validate(self) -> None:
         """Validate the current state of the wall vent attributes.
@@ -180,7 +193,6 @@ class WallVent(CFASTComponent):
         for dim, val in (
             ("height", self.height),
             ("width", self.width),
-            ("bottom", self.bottom),
         ):
             if val is not None and val < 0:
                 raise ValueError(
@@ -190,6 +202,7 @@ class WallVent(CFASTComponent):
         for label, val in (
             ("pre_fraction", self.pre_fraction),
             ("post_fraction", self.post_fraction),
+            ("flow_coefficient", self.flow_coefficient),
         ):
             if val is not None and not 0.0 <= val <= 1.0:
                 raise ValueError(
@@ -203,14 +216,14 @@ class WallVent(CFASTComponent):
                         f"WallVent '{self.id}': fraction[{i}]={f} must be in [0, 1]."
                     )
 
-        if self.face and self.face.upper() not in {"FRONT", "REAR", "RIGHT", "LEFT"}:
+        if self.face and self.face not in {"FRONT", "REAR", "RIGHT", "LEFT"}:
             raise ValueError(
                 f"WallVent '{self.id}': face must be one of {{'FRONT', 'REAR', 'RIGHT', 'LEFT'}}, got '{self.face}'."
             )
 
-        if self.open_close_criterion is not None:
+        if self._criterion is not None:
             valid_criteria = {"TIME", "TEMPERATURE", "FLUX"}
-            if self.open_close_criterion not in valid_criteria:
+            if self._criterion not in valid_criteria:
                 raise ValueError(
                     f"WallVent '{self.id}': open_close_criterion must be one of {valid_criteria}, got '{self.open_close_criterion}'."
                 )
@@ -223,7 +236,7 @@ class WallVent(CFASTComponent):
                     raise ValueError(
                         f"WallVent '{self.id}': device_id must be specified when open_close_criterion is '{self.open_close_criterion}'."
                     )
-            if self.open_close_criterion == "TIME":
+            if self._criterion == "TIME":
                 if self.time is None or self.fraction is None:
                     raise ValueError(
                         f"WallVent '{self.id}': time and fraction must be specified when open_close_criterion is 'TIME'."
@@ -240,6 +253,20 @@ class WallVent(CFASTComponent):
                     raise ValueError(
                         f"WallVent '{self.id}': time values must be monotonically increasing, got {self.time}."
                     )
+        elif self.time or self.fraction:
+            raise ValueError(
+                f"WallVent '{self.id}': time and fraction must be given together."
+            )
+        elif (
+            self.set_point is not None
+            or self.device_id is not None
+            or self.pre_fraction not in (None, 1)
+            or self.post_fraction not in (None, 1)
+        ):
+            raise ValueError(
+                f"WallVent '{self.id}': set_point, device_id, pre_fraction and "
+                "post_fraction require open_close_criterion 'TEMPERATURE' or 'FLUX'."
+            )
 
         if (self.height is not None and self.height == 0) or (
             self.width is not None and self.width == 0
@@ -264,7 +291,7 @@ class WallVent(CFASTComponent):
 
     def __str__(self) -> str:
         """Return a user-friendly string representation of the WallVent."""
-        connection = f"{self.comps_ids[0]} ↔ {self.comps_ids[1]}"
+        connection = f"{self.comps_ids[0]} <-> {self.comps_ids[1]}"
         size_info = f"{self.width}x{self.height} m"
         position_info = f"bottom: {self.bottom} m"
 
@@ -293,18 +320,19 @@ class WallVent(CFASTComponent):
         rec.add_field("HEIGHT", self.height)
         rec.add_field("WIDTH", self.width)
 
-        if self.open_close_criterion is not None:
-            rec.add_field("CRITERION", self.open_close_criterion)
+        if self._criterion is not None:
+            rec.add_field("CRITERION", self._criterion)
             if self.open_close_criterion in {"TEMPERATURE", "FLUX"}:
                 rec.add_numeric_field("SETPOINT", self.set_point)
                 rec.add_field("DEVC_ID", self.device_id)
                 rec.add_field("PRE_FRACTION", self.pre_fraction)
                 rec.add_field("POST_FRACTION", self.post_fraction)
-            if self.open_close_criterion == "TIME":
+            if self._criterion == "TIME":
                 rec.add_list_field("T", self.time)
                 rec.add_list_field("F", self.fraction)
 
         rec.add_field("FACE", self.face)
         rec.add_field("OFFSET", self.offset)
+        rec.add_field("FLOW_COEFFICIENT", self.flow_coefficient)
 
         return rec.build()

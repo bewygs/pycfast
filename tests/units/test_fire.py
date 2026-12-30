@@ -102,6 +102,36 @@ class TestFire:
             assert fire.location == (2.0, 3.0)
             assert isinstance(fire.location, tuple)
 
+    def test_numpy_location(self):
+        """Test that a NumPy location is accepted, at init and on update."""
+        fire = Fire(
+            id="FIRE1",
+            comp_id="ROOM1",
+            fire_id="POLYURETHANE",
+            location=np.array([2.0, 3.0]),  # type: ignore[arg-type]
+        )
+        assert "LOCATION = 2.0, 3.0 " in fire.to_instance_string()
+        fire.location = np.array([1, 2])  # type: ignore[assignment]
+        assert "LOCATION = 1, 2 " in fire.to_instance_string()
+
+    @pytest.mark.parametrize(
+        "location", [np.array([True, False]), np.ones((2, 2)), np.array(1.0)]
+    )
+    def test_init_invalid_numpy_location(self, location: np.ndarray):
+        """Test that only 1-D arrays of numbers are accepted as a location."""
+        with pytest.raises(TypeError, match="location must be a sequence"):
+            Fire(
+                id="FIRE1",
+                comp_id="ROOM1",
+                fire_id="POLYURETHANE",
+                location=location,  # type: ignore[arg-type]
+            )
+
+    def test_numpy_set_point_keeps_decimals(self, make_fire):
+        """Test that a NumPy set_point is not truncated to an integer."""
+        fire = make_fire(ignition_criterion="TIME", set_point=np.float32(100.5))
+        assert "SETPOINT = 100.5 " in fire.to_instance_string()
+
     def test_init_invalid_location_type(self):
         """Test that initialization fails when location is not a sequence."""
         with pytest.raises(TypeError, match="location must be a sequence"):
@@ -329,7 +359,7 @@ class TestFire:
             )
 
     def test_init_no_ignition_criterion_with_setpoint(self):
-        """Test initialization with setpoint but no ignition criterion."""
+        """Test that a set_point without ignition criterion is a time, as in CFAST."""
         fire = Fire(
             id="FIRE1",
             comp_id="ROOM1",
@@ -341,26 +371,12 @@ class TestFire:
         assert fire.set_point == 100.0
 
         result = fire.to_input_string()
-        assert "IGNITION_CRITERION" not in result
-        # SETPOINT is not included when there's no ignition criterion
-        assert "SETPOINT" not in result
+        assert "IGNITION_CRITERION = 'TIME' SETPOINT = 100.0" in result
 
-    def test_init_with_device_id_only(self):
-        """Test initialization with device_id but no ignition criterion."""
-        fire = Fire(
-            id="FIRE1",
-            comp_id="ROOM1",
-            fire_id="POLYURETHANE",
-            location=[2.0, 3.0],
-            device_id="SENSOR1",
-        )
-        assert fire.device_id == "SENSOR1"
-        assert fire.ignition_criterion is None
-
-        result = fire.to_input_string()
-        # DEVC_ID is not included when there's no ignition criterion
-        assert "DEVC_ID" not in result
-        assert "IGNITION_CRITERION" not in result
+    def test_init_device_id_without_criterion(self, make_fire):
+        """Test that a device_id ignored without a criterion is rejected."""
+        with pytest.raises(ValueError, match="device_id requires ignition_criterion"):
+            make_fire(set_point=200, device_id="T1")
 
     def test_repr(self):
         """Test __repr__ method."""
@@ -394,8 +410,8 @@ class TestFire:
             pytest.param(
                 [
                     [0, 0, 0.5, 0.1, 0.01, 0.01, 0, 0, 0],
-                    [60, 100000, 1.0, 0.5, 0.01, 0.01, 0, 0, 0],
-                    [120, 50000, 1.0, 0.5, 0.01, 0.01, 0, 0, 0],
+                    [60, 100, 1.0, 0.5, 0.01, 0.01, 0, 0, 0],
+                    [120, 50, 1.0, 0.5, 0.01, 0.01, 0, 0, 0],
                 ],
                 "peak: 100 kW",
                 "duration: 2min",
@@ -404,7 +420,7 @@ class TestFire:
             pytest.param(
                 [
                     [0, 0, 0.5, 0.1, 0.01, 0.01, 0, 0, 0],
-                    [300, 2500000, 1.0, 1.0, 0.01, 0.01, 0, 0, 0],
+                    [300, 2500, 1.0, 1.0, 0.01, 0.01, 0, 0, 0],
                 ],
                 "peak: 2.5 MW",
                 "duration: 5min",
@@ -413,16 +429,16 @@ class TestFire:
             pytest.param(
                 [
                     [0, 0, 0.5, 0.1, 0.01, 0.01, 0, 0, 0],
-                    [30, 500, 1.0, 0.5, 0.01, 0.01, 0, 0, 0],
+                    [30, 2.5, 1.0, 0.5, 0.01, 0.01, 0, 0, 0],
                 ],
-                "peak: 500 W",
+                "peak: 2.5 kW",
                 "duration: 30s",
-                id="watts-range",
+                id="small-fire",
             ),
             pytest.param(
                 [
                     [0, 0, 0.5, 0.1, 0.01, 0.01, 0, 0, 0],
-                    [7200, 100000, 1.0, 0.5, 0.01, 0.01, 0, 0, 0],
+                    [7200, 100, 1.0, 0.5, 0.01, 0.01, 0, 0, 0],
                 ],
                 "peak: 100 kW",
                 "duration: 2.0h",
@@ -543,9 +559,34 @@ class TestFireDataTableFormats:
         )
         assert fire.data_table == data
 
+    def test_data_table_dataframe_columns_in_another_order(self, make_fire):
+        """Test that DataFrame columns are read by name, not by position."""
+        data = [
+            [0, 0, 0.5, 0.1, 0.01, 0.02, 0, 0, 0],
+            [60, 1000, 0.6, 1.0, 0.01, 0.02, 0, 0, 0],
+        ]
+        df = pd.DataFrame(data, columns=Fire.LABELS)
+        hrr_first = df[["HRR", "TIME", *Fire.LABELS[2:]]]
+        assert make_fire(data_table=hrr_first).data_table == data
+
+    def test_data_table_dataframe_numbered_columns_from_csv(self, make_fire):
+        """Test that columns "0" to "8" are read by position, like 0 to 8."""
+        data = [[0, 1000, 0.5, 1.0, 0.01, 0.02, 0, 0, 0]]
+        df = pd.DataFrame(data, columns=[str(i) for i in range(9)])
+        assert make_fire(data_table=df).data_table == data
+
+    def test_data_table_dataframe_unknown_names(self, make_fire):
+        """Test that 9 columns with an unknown name raise instead of being guessed."""
+        df = make_fire().to_dataframe().rename(columns={"TIME": "Time (s)"})
+        with pytest.raises(ValueError, match=r"Invalid data_table keys.*Time \(s\)"):
+            make_fire(data_table=df)
+
     def test_data_table_numpy_array_wrong_dimensions(self):
         """Test that 1D NumPy array raises error."""
         data_array = np.array([0, 1000, 0.5, 1.0, 0.01, 0.01, 0, 0, 0])  # 1D array
+        defn = FireDefinition(fire_id="WOOD")
+        with pytest.raises(ValueError, match="NumPy array must be 2-dimensional"):
+            defn.data_table = data_array  # type: ignore[assignment]
         with pytest.raises(ValueError, match="NumPy array must be 2-dimensional"):
             Fire(
                 id="FIRE1",
@@ -554,6 +595,11 @@ class TestFireDataTableFormats:
                 location=[1.0, 2.0],
                 data_table=data_array,
             )
+
+    def test_data_table_flat_list(self):
+        """Test that a list without rows raises a clear error."""
+        with pytest.raises(ValueError, match="data_table must be a list of rows"):
+            FireDefinition(fire_id="WOOD", data_table=[1, 2, 3])  # type: ignore[list-item]
 
     def test_data_table_numpy_array_wrong_columns(self):
         """Test that NumPy array with wrong number of columns raises error."""
@@ -743,6 +789,24 @@ class TestFireDictDataTable:
         assert len(fire.data_table) == 2
         assert fire.data_table[1] == [60, 500, 1.0, 0.2, 0.02, 0.02, 0, 0, 0]
 
+    def test_dict_data_table_numpy_arrays(self, make_fire):
+        """Test dict data_table with NumPy arrays as columns."""
+        columns = {label: np.array([0.0, 60.0]) for label in Fire.LABELS}
+        assert make_fire(data_table=columns).data_table == [[0.0] * 9, [60.0] * 9]
+
+    @pytest.mark.parametrize(
+        ("param", "value"),
+        [
+            ("heat_of_combustion", np.nan),
+            ("location", (1.0, None)),
+            ("data_table", [[np.nan] * 9]),
+        ],
+    )
+    def test_nan(self, make_fire, param, value):
+        """Test that missing values are rejected in numbers, sequences and data_table."""
+        with pytest.raises(ValueError, match=f": {param} can't contain missing"):
+            make_fire(**{param: value})
+
     def test_dict_data_table_all_scalars_raises(self, make_fire):
         """Test that dict with only scalar values raises an error."""
         with pytest.raises(ValueError, match="at least one list-valued column"):
@@ -841,35 +905,30 @@ class TestFireDictDataTable:
 
 
 class TestFireDataTableMonotonicity:
-    """Test TIME column strict monotonicity check in data_table."""
+    """Test TIME column monotonicity check in data_table."""
 
-    @pytest.mark.parametrize(
-        "data_table",
-        [
-            pytest.param(
-                [
+    def test_decreasing_time_raises(self, make_fire):
+        """Decreasing TIME raises ValueError."""
+        with pytest.raises(ValueError, match="TIME values in data_table must not"):
+            make_fire(
+                data_table=[
                     [0, 0, 0.5, 0.1, 0.01, 0.01, 0, 0, 0],
                     [60, 100, 0.5, 0.5, 0.01, 0.01, 0, 0, 0],
                     [30, 500, 1.0, 1.0, 0.01, 0.01, 0, 0, 0],
-                ],
-                id="decreasing-time",
-            ),
-            pytest.param(
-                [
+                ]
+            )
+
+    def test_equal_time_warns(self, make_fire):
+        """Two rows with the same TIME are a step, accepted with a warning."""
+        with pytest.warns(UserWarning, match="same TIME, CFAST can crash"):
+            fire = make_fire(
+                data_table=[
                     [0, 0, 0.5, 0.1, 0.01, 0.01, 0, 0, 0],
                     [60, 100, 0.5, 0.5, 0.01, 0.01, 0, 0, 0],
                     [60, 500, 1.0, 1.0, 0.01, 0.01, 0, 0, 0],
-                ],
-                id="equal-time",
-            ),
-        ],
-    )
-    def test_non_monotonic_raises(self, make_fire, data_table):
-        """Non-strictly-increasing TIME raises ValueError."""
-        with pytest.raises(
-            ValueError, match="TIME values in data_table must be strictly"
-        ):
-            make_fire(data_table=data_table)
+                ]
+            )
+        assert [row[0] for row in fire.data_table] == [0, 60, 60]
 
     def test_single_row_passes(self, make_fire):
         """Single row has no pairs to compare — must not raise."""
@@ -879,14 +938,29 @@ class TestFireDataTableMonotonicity:
     def test_setter_non_monotonic_raises(self, make_fire):
         """Setting data_table with non-monotonic TIME via setter raises ValueError."""
         fire = make_fire()
-        with pytest.raises(
-            ValueError, match="TIME values in data_table must be strictly"
-        ):
+        with pytest.raises(ValueError, match="TIME values in data_table must not"):
             fire.data_table = [
                 [0, 0, 0.5, 0.1, 0.01, 0.01, 0, 0, 0],
                 [60, 100, 0.5, 0.5, 0.01, 0.01, 0, 0, 0],
                 [30, 500, 1.0, 1.0, 0.01, 0.01, 0, 0, 0],
             ]
+
+
+class TestFireDataTableLength:
+    """Test the number of points accepted in data_table."""
+
+    def test_too_many_points(self, make_fire):
+        """CFAST reads 200 points per curve, one more is refused."""
+        rows = [[t, 100, 0.5, 0.1, 0.01, 0.01, 0, 0, 0] for t in range(201)]
+        assert len(make_fire(data_table=rows[:200]).data_table) == 200
+
+        with pytest.raises(ValueError, match="has 201 points.*at most 200.*Resample"):
+            make_fire(data_table=rows)
+
+    def test_numpy_array_without_rows(self, make_fire):
+        """An empty array is refused like an empty list."""
+        with pytest.raises(ValueError, match="must contain at least one row"):
+            make_fire(data_table=np.zeros((0, 9)))
 
 
 class TestFireSetattrValidation:
@@ -906,6 +980,24 @@ class TestFireSetattrValidation:
             ValueError, match="location must be a sequence of two floats"
         ):
             fire.location = location
+
+    @pytest.mark.parametrize(
+        ("attr", "value", "error"),
+        [
+            pytest.param("location", 5, TypeError, id="fire"),
+            pytest.param("carbon", -1, ValueError, id="definition"),
+            pytest.param(
+                "data_table", [[10] + [0] * 8, [0] * 9], ValueError, id="data-table"
+            ),
+        ],
+    )
+    def test_setattr_refused_value_is_not_kept(self, make_fire, attr, value, error):
+        """A refused value does not replace the previous one."""
+        fire = make_fire()
+        previous = getattr(fire, attr)
+        with pytest.raises(error):
+            setattr(fire, attr, value)
+        assert getattr(fire, attr) == previous
 
 
 class TestFireDefinition:

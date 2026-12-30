@@ -1,8 +1,12 @@
 from __future__ import annotations
 
+import contextlib
 import os
+import pickle
 import subprocess
+import sys
 import tempfile
+import warnings
 from unittest.mock import Mock, patch
 
 import numpy as np
@@ -30,7 +34,12 @@ class TestCFASTModel:
     """Test class for CFASTModel."""
 
     @pytest.fixture
-    def cfast_on_path(self, monkeypatch):
+    def no_cfast_bin(self, monkeypatch):
+        """Pretend cfast-bin is not installed."""
+        monkeypatch.setitem(sys.modules, "cfast_bin", None)
+
+    @pytest.fixture
+    def cfast_on_path(self, monkeypatch, no_cfast_bin):
         """Pretend CFAST is installed, so `run()` tests work without it."""
         monkeypatch.delenv("CFAST", raising=False)
         monkeypatch.setattr("pycfast.model.shutil.which", lambda cmd: cmd)
@@ -166,6 +175,37 @@ class TestCFASTModel:
 
         assert model.extra_arguments == ["-v", "--debug"]
 
+    @pytest.mark.parametrize(
+        "attr",
+        [
+            "compartments",
+            "material_properties",
+            "wall_vents",
+            "ceiling_floor_vents",
+            "mechanical_vents",
+            "fires",
+            "devices",
+            "surface_connections",
+            "visualizations",
+            "extra_arguments",
+        ],
+    )
+    def test_list_from_generator_or_none(self, attr):
+        """A generator is kept as a list, and None gives an empty list."""
+        model = self.create_full_model()
+        items = getattr(model, attr) or ["-V"]
+        kwargs = {"compartments": model.compartments, attr: (item for item in items)}
+
+        model = CFASTModel(model.simulation_environment, **kwargs)
+        assert getattr(model, attr) == items
+        setattr(model, attr, (item for item in items))
+        assert getattr(model, attr) == items
+        setattr(model, attr, None)
+        assert getattr(model, attr) == []
+        # A list is not copied, so the user can still change it
+        setattr(model, attr, items)
+        assert getattr(model, attr) is items
+
     def test_init_with_custom_cfast_exe(self):
         """Test initialization with custom CFAST executable path."""
         simulation_env = SimulationEnvironment(title="Test")
@@ -297,7 +337,7 @@ class TestCFASTModel:
 
         # Mock successful subprocess run
         mock_subprocess.return_value = Mock(
-            returncode=0, stdout="CFAST execution completed", stderr=""
+            returncode=0, stdout="Normal exit from CFAST", stderr=""
         )
 
         # Mock CSV file existence
@@ -383,6 +423,148 @@ class TestCFASTModel:
             assert "CFAST error occurred" in exc_info.value.stderr
 
     @pytest.mark.usefixtures("cfast_on_path")
+    @pytest.mark.parametrize(
+        ("stdout", "stderr", "reason"),
+        [
+            (
+                "***Error, Bad FIRE input. Fire location 1 is outside its compartment"
+                "                                                            \n"
+                "Error on line 7 of the input file: &FIRE ID = 'F1' COMP_ID = 'C1', "
+                "FIRE_ID = 'FI' LOCATION = 9, 9 /\n"
+                "***Error exit from CFAST, error 5 from routine read_fire\n"
+                "***Error, Bad FIRE input. Fire location 1 is outside its compartment"
+                "                                                            \n",
+                "ERROR STOP 1\n\nError termination. Backtrace:\n",
+                " CFAST reported: Error, Bad FIRE input. "
+                "Fire location 1 is outside its compartment",
+            ),
+            (
+                "",
+                "At line 1507 of file ../../../Source/CFAST/output.f90 (unit = 20)\n"
+                "Fortran runtime error: Cannot open file 'test_devices.csv': "
+                "Is a directory\n\nError termination. Backtrace:\n",
+                " CFAST reported: Fortran runtime error: "
+                "Cannot open file 'test_devices.csv': Is a directory",
+            ),
+            (
+                "",
+                "forrtl: severe (27): too many records in I/O statement, unit -5, "
+                "file Internal Formatted Write\n"
+                "Image              PC                Routine            Line        "
+                "Source             \n",
+                " CFAST reported: forrtl: severe (27): too many records in I/O "
+                "statement, unit -5, file Internal Formatted Write",
+            ),
+            (
+                "",
+                "\nProgram received signal SIGILL: Illegal instruction.\n\n"
+                "Backtrace for this error:\n",
+                "",
+            ),
+        ],
+        ids=["exit_routine", "gfortran_error", "intel_error", "no_reason"],
+    )
+    @patch("subprocess.run")
+    def test_run_cfast_error_message(
+        self, mock_subprocess, stdout, stderr, reason, tmp_path
+    ):
+        """The exception message ends with the reason given by CFAST."""
+        model = self.create_minimal_model()
+        model.file_name = str(tmp_path / "test.in")
+        error = subprocess.CalledProcessError(1, ["cfast"], stdout, stderr)
+        mock_subprocess.side_effect = error
+
+        with pytest.raises(subprocess.CalledProcessError) as exc_info:
+            model.run()
+
+        for raised in (exc_info.value, pickle.loads(pickle.dumps(exc_info.value))):
+            assert str(raised) == str(error) + reason
+            assert (raised.returncode, raised.cmd) == (1, ["cfast"])
+            assert raised.stdout == raised.output == stdout
+            assert stderr in raised.stderr
+
+    @pytest.mark.usefixtures("cfast_on_path")
+    def test_run_cfast_error_with_cut_character(self, tmp_path):
+        """A non-ASCII character cut by CFAST does not hide its error."""
+        model = self.create_minimal_model()
+        model.file_name = str(tmp_path / "test.in")
+        output = (
+            b"***Error in &COMP: Invalid specification for inputs. Check &COMP input, 0"
+            b"                                                       \n"
+            b"Error on line 3 of the input file: &COMP ID = 'R1' DEPHT = 4 HEIGHT = 2.4 "
+            b"WIDTH = 3 FYI = 'Kitchen next to the caf\xc3\n"
+            b"***Error exit from CFAST, error 1 from routine read_comp\n"
+        )
+        real_run = subprocess.run
+
+        # A real process is needed: the bug is in the decoding of its output
+        def fake_cfast(cmd, **kwargs):
+            (tmp_path / "test.log").write_bytes(output)
+            code = "import sys; sys.stdout.buffer.write(open('test.log', 'rb').read()); sys.exit(1)"
+            return real_run([sys.executable, "-c", code], **kwargs)
+
+        with (
+            patch("subprocess.run", side_effect=fake_cfast),
+            pytest.raises(
+                subprocess.CalledProcessError, match="Error in &COMP: Invalid"
+            ),
+        ):
+            model.run()
+
+    @pytest.mark.usefixtures("cfast_on_path")
+    @pytest.mark.parametrize(
+        ("stdout", "log", "expected"),
+        [
+            ("Normal exit from CFAST\n", "Normal exit from CFAST\n", None),
+            (
+                "Maximum iteration exit from CFAST\n",
+                "Maximum iteration exit from CFASTCFAST\n",
+                "CFAST reported: Maximum iteration exit",
+            ),
+            # With the -V option, the exit message is only in the log
+            ("", "Normal exit from CFAST\n", None),
+            (
+                "",
+                "Maximum iteration exit from CFASTCFAST\n",
+                "CFAST reported: Maximum iteration exit",
+            ),
+            # The solver can fail with exit code 0 and no exit message
+            (
+                "***Error, at t (=r1) and stepsize h (=r2) the initial yprime could not "
+                "be computed\nierror,r1,r2 =  685    0.0000D+00    0.0000D+00\n"
+                "Solution component with the greatest error is\n"
+                " upper layer temp in room  1\n***Error, dassl - idid = -12\n",
+                "***Error, at t (=r1) and stepsize h (=r2) the initial yprime could not "
+                "be computed\nierror,r1,r2 =  685    0.0000D+00    0.0000D+00\n"
+                "***Error, dassl - idid = -12\n",
+                "CFAST reported: Error, at t (=r1) and stepsize h (=r2) the initial "
+                "yprime could not be computed",
+            ),
+        ],
+        ids=["normal", "max_iteration", "normal_V", "max_iteration_V", "solver"],
+    )
+    @patch("subprocess.run")
+    def test_run_early_stop_warning(
+        self, mock_subprocess, stdout, log, expected, tmp_path
+    ):
+        """A run that CFAST stops early with exit code 0 is reported."""
+        model = self.create_minimal_model()
+        model.file_name = str(tmp_path / "test.in")
+        mock_subprocess.return_value = Mock(returncode=0, stdout=stdout, stderr="")
+
+        with (
+            patch.object(model, "_get_log", return_value=log),
+            pytest.warns(RuntimeWarning) as record,
+        ):
+            model.run()
+
+        messages = [str(w.message) for w in record if "normal exit" in str(w.message)]
+        assert len(messages) == (expected is not None)
+        if expected:
+            assert model.file_name in messages[0]
+            assert messages[0].endswith(expected)
+
+    @pytest.mark.usefixtures("cfast_on_path")
     @pytest.mark.filterwarnings("ignore::RuntimeWarning")
     @patch("subprocess.run")
     def test_run_passes_input_file_with_extension(self, mock_subprocess):
@@ -394,6 +576,49 @@ class TestCFASTModel:
             model.run()
 
         assert mock_subprocess.call_args.args[0][1] == "test.in"
+
+    @pytest.mark.filterwarnings("ignore::RuntimeWarning")
+    @pytest.mark.parametrize("cfast_exe", ["cfast.exe", None], ids=["argument", "env"])
+    @patch("subprocess.run")
+    def test_run_relative_cfast_exe(
+        self, mock_subprocess, cfast_exe, tmp_path, monkeypatch
+    ):
+        """CFAST runs in another directory, so a relative path must become absolute."""
+        exe = tmp_path / "bin" / "cfast.exe"
+        exe.parent.mkdir()
+        exe.touch(mode=0o755)
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setenv("PATH", "bin")
+        monkeypatch.setenv("CFAST", "cfast.exe")
+        model = self.create_minimal_model()
+        model.cfast_exe = cfast_exe
+
+        model.run()
+
+        assert mock_subprocess.call_args.args[0][0] == str(exe)
+
+    @pytest.mark.skipif(os.name == "nt", reason="Windows itself simplifies link/..")
+    @pytest.mark.filterwarnings("ignore::RuntimeWarning")
+    @patch("subprocess.run")
+    def test_run_symbolic_link_followed_by_dots(
+        self, mock_subprocess, tmp_path, monkeypatch
+    ):
+        """In "link/..", the link is followed first, as the system does."""
+        real = tmp_path / "real"
+        (real / "sub").mkdir(parents=True)
+        (real / "cfast").touch(mode=0o755)
+        (tmp_path / "link").symlink_to(real / "sub")
+        monkeypatch.chdir(tmp_path)
+        model = self.create_minimal_model()
+        model.cfast_exe = "link/../cfast"
+
+        model.run(file_name="link/../case.in")
+
+        assert os.path.samefile(mock_subprocess.call_args.args[0][0], real / "cfast")
+        assert os.path.samefile(mock_subprocess.call_args.kwargs["cwd"], real)
+        assert (real / "case.in").exists()
+        # Without a link, the path is still simplified
+        assert model.save("real/../case.in") == str(tmp_path / "case.in")
 
     @pytest.mark.usefixtures("cfast_on_path")
     @patch("subprocess.run")
@@ -410,7 +635,7 @@ class TestCFASTModel:
         # Mock successful subprocess run with stdout and stderr
         mock_subprocess.return_value = Mock(
             returncode=0,
-            stdout="CFAST simulation started\nSimulation completed successfully",
+            stdout="CFAST simulation started\nNormal exit from CFAST",
             stderr="Warning: some minor issue detected",
         )
 
@@ -446,7 +671,7 @@ class TestCFASTModel:
         # Mock successful subprocess run with stdout and stderr
         mock_subprocess.return_value = Mock(
             returncode=0,
-            stdout="CFAST simulation started\nSimulation completed successfully",
+            stdout="CFAST simulation started\nNormal exit from CFAST",
             stderr="Warning: some minor issue detected",
         )
 
@@ -481,7 +706,7 @@ class TestCFASTModel:
 
         # Mock successful subprocess run with stdout and stderr
         mock_subprocess.return_value = Mock(
-            returncode=0, stdout="CFAST simulation started", stderr="Some warning"
+            returncode=0, stdout="Normal exit from CFAST", stderr="Some warning"
         )
 
         # Mock CSV file existence
@@ -557,22 +782,138 @@ class TestCFASTModel:
             results = model.run(timeout=0.001)
 
         assert "exceeded timeout" in str(record[0].message)
+        assert model.file_name in str(record[0].message)
         assert all(df is None for df in results.values())
         assert not any(file.exists() for file in stale)
         assert all(file.exists() for file in kept)
 
     @pytest.mark.usefixtures("cfast_on_path")
     @patch("subprocess.run")
-    def test_run_keeps_input_file_named_like_an_output(self, mock_subprocess, tmp_path):
-        """An input file named like a CFAST output is not deleted before the run."""
+    def test_run_without_extension_replaces_old_input(self, mock_subprocess, tmp_path):
+        """CFAST reads "case.in" when it gets "case", so it must be the new file."""
+        old_input = tmp_path / "case.in"
+        old_input.write_text("old")
+        mock_subprocess.return_value = Mock(
+            returncode=0, stdout="Normal exit from CFAST", stderr=""
+        )
+
         model = self.create_minimal_model()
-        model.file_name = str(tmp_path / "run.out")
-        mock_subprocess.return_value = Mock(returncode=0, stdout="", stderr="")
+        with pytest.warns(RuntimeWarning, match="not found"):
+            model.run(file_name=str(tmp_path / "case"))
+
+        assert "Test Simulation" in old_input.read_text()
+        assert not (tmp_path / "case").exists()
+        assert model.file_name == "test.in"
+
+    @pytest.mark.filterwarnings("ignore::RuntimeWarning")
+    @pytest.mark.usefixtures("cfast_on_path")
+    @pytest.mark.parametrize("method", ["run", "save"])
+    @patch("subprocess.run")
+    def test_file_name_argument_does_not_change_the_model(
+        self, mock_subprocess, method, tmp_path
+    ):
+        """Another thread can use the model during run() or save()."""
+        model = self.create_minimal_model()
+        seen = []
+
+        def to_input_string(self):
+            seen.append(model.file_name)
+            return ""
+
+        with patch.object(SimulationEnvironment, "to_input_string", to_input_string):
+            getattr(model, method)(file_name=str(tmp_path / "other.in"))
+
+        assert seen == ["test.in"]
+
+    @pytest.mark.usefixtures("cfast_on_path")
+    @pytest.mark.parametrize(
+        ("error", "expected"),
+        [
+            (None, "'{}', so results can be truncated. CFAST reported: Maximum iter"),
+            (subprocess.CalledProcessError(1, "cfast"), "output:\nMaximum iteration"),
+            (subprocess.TimeoutExpired("cfast", 1), "'{}' exceeded timeout"),
+        ],
+        ids=["early_stop", "error", "timeout"],
+    )
+    @patch("subprocess.run")
+    def test_run_file_name_argument_in_messages(
+        self, mock_subprocess, error, expected, tmp_path
+    ):
+        """The messages use the name and the log of this run, not those of the model."""
+        model = self.create_minimal_model()
+        file_name = str(tmp_path / "other.in")
+
+        def fake_cfast(*args, **kwargs):
+            (tmp_path / "other.log").write_text("Maximum iteration exit from CFAST")
+            if error:
+                raise error
+            return Mock(returncode=0, stdout="", stderr="")
+
+        mock_subprocess.side_effect = fake_cfast
+
+        with warnings.catch_warnings(record=True) as record:
+            warnings.simplefilter("always")
+            try:
+                model.run(file_name=file_name)
+                message = str(record[0].message)
+            except subprocess.CalledProcessError as e:
+                message = e.stderr
+
+        assert expected.format(file_name) in message
+
+    @pytest.mark.parametrize(
+        ("file_name", "expected"),
+        [("case", "case.in"), ("case.v2", "case.v2.in")],
+    )
+    def test_file_name_extension(self, file_name, expected):
+        """Test that ".in" is added to any name that does not end with it."""
+        model = self.create_minimal_model()
+        model.file_name = file_name
+        assert model.file_name == expected
+
+    def test_empty_file_name(self):
+        """Test that an empty name fails instead of writing a hidden ".in" file."""
+        model = self.create_minimal_model()
+        with pytest.raises(ValueError, match="empty name"):
+            model.file_name = ""
+
+    @pytest.mark.usefixtures("cfast_on_path")
+    @pytest.mark.parametrize(
+        "suffix",
+        [
+            "compartments",
+            "devices",
+            "masses",
+            "vents",
+            "walls",
+            "zone",
+            "diagnostics",
+        ],
+    )
+    @patch("subprocess.run")
+    def test_run_reads_csv_header(self, mock_subprocess, suffix, tmp_path):
+        """Each output CSV keeps its column names and its first row of data."""
+        model = self.create_minimal_model()
+        model.file_name = str(tmp_path / "run.in")
+
+        if suffix == "zone":
+            header = "s,C\nTime,NAME_1\n"
+        else:
+            header = "Time,NAME_1\nTime,Description\nTime,Comp 1\ns,C\n"
+
+        def write_csv(*args, **kwargs):
+            (tmp_path / f"run_{suffix}.csv").write_text(
+                header + " 0.0E+00, 0.1E+00\n 0.1E+01, 0.3E+00\n"
+            )
+            return Mock(returncode=0, stdout="Normal exit from CFAST", stderr="")
+
+        mock_subprocess.side_effect = write_csv
 
         with pytest.warns(RuntimeWarning, match="not found"):
-            model.run()
+            df = model.run()[suffix]
 
-        assert (tmp_path / "run.out").exists()
+        expected = pd.DataFrame({"Time": [0.0, 1.0], "NAME_1": [0.1, 0.3]})
+        pd.testing.assert_frame_equal(df, expected)
 
     @pytest.mark.usefixtures("cfast_on_path")
     @pytest.mark.parametrize(("smokeview", "zone_expected"), [(0, False), (15, True)])
@@ -584,13 +925,96 @@ class TestCFASTModel:
         model = self.create_minimal_model()
         model.simulation_environment.smokeview = smokeview
         model.file_name = str(tmp_path / "run.in")
-        mock_subprocess.return_value = Mock(returncode=0, stdout="", stderr="")
+        mock_subprocess.return_value = Mock(
+            returncode=0, stdout="Normal exit from CFAST", stderr=""
+        )
 
         with pytest.warns(RuntimeWarning, match="not found") as record:
             model.run()
 
         missing = [str(w.message) for w in record]
         assert any("run_zone.csv" in msg for msg in missing) is zone_expected
+
+    @pytest.mark.usefixtures("cfast_on_path")
+    @pytest.mark.parametrize(
+        ("file_name", "option"),
+        [
+            ("my-input.in", "-i"),
+            ("saffire-IV-1.in", "-I"),
+            ("case-one.in", "-o"),
+            ("room-V2.in", "-V"),
+            ("-v.in", "-v"),
+            ("my_input.in", None),
+            ("two-room-fire.in", None),
+            ("run-1.in", None),
+            # The most dashes CFAST 7 can read
+            ("run-2026-12-29-14-30-05-a.in", None),
+            # CFAST stops reading the name at the first space or comma
+            ("test run-v2.in", None),
+        ],
+    )
+    @patch("subprocess.run")
+    def test_run_file_name_read_as_option_warning(
+        self, mock_subprocess, file_name, option, tmp_path
+    ):
+        """A file name that CFAST 7 reads as an option is reported."""
+        # Only the file name is passed to CFAST, not its directory
+        directory = tmp_path / "dir-v"
+        directory.mkdir()
+        model = self.create_minimal_model()
+        mock_subprocess.return_value = Mock(returncode=0, stdout="", stderr="")
+
+        with pytest.warns(RuntimeWarning) as record:
+            model.run(file_name=str(directory / file_name))
+
+        messages = [str(w.message) for w in record if "option" in str(w.message)]
+        assert len(messages) == (option is not None)
+        if option:
+            assert f"'{option}' in the file name '{file_name}'" in messages[0]
+
+    @pytest.mark.usefixtures("cfast_on_path")
+    @pytest.mark.parametrize(
+        "file_name", ["room-fire-Closed-door.in", "run-2026-12-29-14-30-05-a-b.in"]
+    )
+    @patch("subprocess.run")
+    def test_run_file_name_with_unsupported_dashes(
+        self, mock_subprocess, file_name, tmp_path
+    ):
+        """A file name whose dashes always make CFAST 7 fail is refused."""
+        model = self.create_minimal_model()
+        with pytest.raises(ValueError, match="cannot run the file name"):
+            model.run(file_name=str(tmp_path / file_name))
+        mock_subprocess.assert_not_called()
+
+    @pytest.mark.usefixtures("cfast_on_path")
+    @patch("subprocess.run")
+    def test_run_file_name_max_length(self, mock_subprocess, tmp_path):
+        """Test the longest file name CFAST 7 can open, without counting ".in"."""
+        model = self.create_minimal_model()
+        mock_subprocess.return_value = Mock(
+            returncode=0, stdout="Normal exit from CFAST", stderr=""
+        )
+        with pytest.warns(RuntimeWarning, match="not found"):
+            model.run(file_name=str(tmp_path / ("a" * 64 + ".in")))
+        with pytest.raises(ValueError, match="only reads 64 characters"):
+            model.run(file_name=str(tmp_path / ("a" * 65 + ".in")))
+
+    @pytest.mark.usefixtures("cfast_on_path")
+    @patch("subprocess.run")
+    def test_run_too_many_columns(self, mock_subprocess, tmp_path):
+        """A table whose rows CFAST splits over several lines is not returned."""
+        model = self.create_minimal_model()
+
+        def write_csv(*args, **kwargs):
+            row = "0.0," * 16384 + "\n0.0\n"
+            (tmp_path / "run_zone.csv").write_text(row * 3)
+            return Mock(returncode=0, stdout="Normal exit from CFAST", stderr="")
+
+        mock_subprocess.side_effect = write_csv
+
+        with pytest.warns(RuntimeWarning, match="maximum of 16384 columns"):
+            results = model.run(file_name=str(tmp_path / "run.in"))
+        assert results["zone"] is None
 
     def test_get_log_content(self):
         """Test log file reading."""
@@ -671,7 +1095,7 @@ class TestCFASTModel:
 
     @patch.dict(os.environ, {}, clear=False)
     @patch("pycfast.model.shutil.which", return_value="/some/path/to/cfast")
-    def test_resolve_cfast_exe_from_path(self, mock_which):
+    def test_resolve_cfast_exe_from_path(self, mock_which, no_cfast_bin):
         """Test _resolve_cfast_exe finds cfast on system PATH."""
         os.environ.pop("CFAST", None)
         assert _resolve_cfast_exe(None) == "/some/path/to/cfast"
@@ -679,11 +1103,24 @@ class TestCFASTModel:
 
     @patch.dict(os.environ, {}, clear=False)
     @patch("pycfast.model.shutil.which", return_value=None)
-    def test_resolve_cfast_exe_not_found(self, mock_which):
+    def test_resolve_cfast_exe_not_found(self, mock_which, no_cfast_bin):
         """Test _resolve_cfast_exe raises FileNotFoundError when cfast is not found."""
         os.environ.pop("CFAST", None)
         with pytest.raises(FileNotFoundError, match="CFAST executable not found"):
             _resolve_cfast_exe(None)
+
+    @patch("pycfast.model.shutil.which", side_effect=lambda cmd: cmd)
+    def test_resolve_cfast_exe_from_cfast_bin(self, mock_which, monkeypatch):
+        """cfast-bin comes after the explicit choices but before the PATH."""
+        cfast_bin = Mock(executable=Mock(return_value="/site-packages/cfast"))
+        monkeypatch.setitem(sys.modules, "cfast_bin", cfast_bin)
+
+        monkeypatch.delenv("CFAST", raising=False)
+        assert _resolve_cfast_exe(None) == "/site-packages/cfast"
+
+        monkeypatch.setenv("CFAST", "/env/path/to/cfast")
+        assert _resolve_cfast_exe(None) == "/env/path/to/cfast"
+        assert _resolve_cfast_exe("/custom/path/to/cfast") == "/custom/path/to/cfast"
 
     @patch("pycfast.model.shutil.which", return_value="/custom/path/to/cfast")
     def test_resolve_cfast_exe_explicit_path(self, mock_which):
@@ -758,6 +1195,19 @@ class TestCFASTModel:
         ):
             model.view_cfast_input_file()
 
+    def test_view_cfast_input_file_raises_after_update(self, tmp_path):
+        """A changed model must not show the input file of the original model."""
+        model = self.create_minimal_model()
+        model.save(file_name=str(tmp_path / "test.in"))
+
+        for new_model in (
+            model.update_simulation_params(title="New"),
+            model.update_compartment_params("ROOM1", width=5.0),
+            model.add(Compartment(id="ROOM2")),
+        ):
+            with pytest.raises(RuntimeError, match="has not been generated yet"):
+                new_model.view_cfast_input_file()
+
     def test_view_cfast_input_file_after_save_with_alternate_filename(self):
         """Test view_cfast_input_file reflects content after save(file_name=...) call."""
         model = self.create_minimal_model()
@@ -769,6 +1219,24 @@ class TestCFASTModel:
             with open(alternate, encoding="utf-8") as f:
                 assert model._written_content == f.read()
             assert model.file_name == os.path.join(temp_dir, "original.in")
+
+    @pytest.mark.filterwarnings("ignore::RuntimeWarning")
+    @pytest.mark.usefixtures("cfast_on_path")
+    @pytest.mark.parametrize("error", [None, subprocess.CalledProcessError(1, "cfast")])
+    @patch("subprocess.run")
+    def test_view_cfast_input_file_after_run_with_alternate_filename(
+        self, mock_subprocess, error, tmp_path, capsys
+    ):
+        """The file written by run(file_name=...) is shown, even if CFAST fails."""
+        mock_subprocess.side_effect = error
+        alternate = tmp_path / "alternate.in"
+        model = self.create_minimal_model()
+
+        with contextlib.suppress(subprocess.CalledProcessError):
+            model.run(file_name=str(alternate))
+        model.view_cfast_input_file(pretty_print=False)
+
+        assert capsys.readouterr().out == alternate.read_text(encoding="utf-8") + "\n"
 
     def test_repr(self):
         """Test __repr__ method."""
@@ -795,6 +1263,8 @@ class TestCFASTModel:
         assert "Wall Vents (1):" in str_repr
         assert "Device (1):" in str_repr
         assert "Material Properties (1):" in str_repr
+        # Encoding of "python script.py > out.txt" on Windows
+        str_repr.encode("cp1252")
 
     # Note: __len__, __bool__, __eq__, __hash__, __contains__ methods not implemented in current version
     # These tests are removed to match actual implementation
@@ -882,15 +1352,15 @@ class TestCFASTModel:
         # Test with data_table
         fire_data = pd.DataFrame(
             {
-                "time": [0, 60, 120],
-                "heat_release_rate": [0, 1000, 2000],
-                "height": [0.5, 0.5, 0.5],
-                "area": [0.1, 0.2, 0.3],
-                "co_yield": [0.01, 0.01, 0.01],
-                "soot_yield": [0.01, 0.01, 0.01],
-                "hcn_yield": [0, 0, 0],
-                "hcl_yield": [0, 0, 0],
-                "trace_yield": [0, 0, 0],
+                "TIME": [0, 60, 120],
+                "HRR": [0, 1000, 2000],
+                "HEIGHT": [0.5, 0.5, 0.5],
+                "AREA": [0.1, 0.2, 0.3],
+                "CO_YIELD": [0.01, 0.01, 0.01],
+                "SOOT_YIELD": [0.01, 0.01, 0.01],
+                "HCN_YIELD": [0, 0, 0],
+                "HCL_YIELD": [0, 0, 0],
+                "TRACE_YIELD": [0, 0, 0],
             }
         )
 
@@ -1641,6 +2111,7 @@ class TestCFASTModel:
 
         # Index and string id both resolve to the same component (verified via id)
         assert model.update_fire_params(fire=0).fires[0].id == model.fires[0].id
+        assert model.update_fire_params(fire=np.int64(0)).fires[0].id == "FIRE1"  # type: ignore[arg-type]
         assert model.update_fire_params(fire="FIRE1").fires[0].id == model.fires[0].id
         assert (
             model.update_compartment_params(compartment="ROOM1").compartments[0].id
@@ -1737,6 +2208,18 @@ class TestCFASTModel:
             model.add(bad_fire)
         assert len(model.fires) == 1
 
+    @pytest.mark.parametrize("method", ["run", "save"])
+    def test_run_and_save_check_the_model_again(self, method, tmp_path) -> None:
+        """A component added to a list is checked before the file is written."""
+        model = self.create_full_model()
+        model.file_name = str(tmp_path / "test.in")
+        model.fires.append(
+            Fire(id="FIRE2", comp_id="UNKNOWN", fire_id="WOOD", location=[2.0, 2.0])
+        )
+        with pytest.raises(ValueError, match="does not match any defined compartment"):
+            getattr(model, method)()
+        assert list(tmp_path.iterdir()) == []
+
 
 class TestCFASTModelValidateDependencies:
     """Test _validate_dependencies cross-component constraints."""
@@ -1782,6 +2265,67 @@ class TestCFASTModelValidateDependencies:
         fire_dup = Fire(id="FIRE1", comp_id="ROOM1", fire_id="PU", location=[2.0, 2.0])
         with pytest.raises(ValueError, match="Duplicate id 'FIRE1'"):
             self._make(sim_env, [room1], fires=[fire, fire_dup])
+
+    def test_duplicate_id_between_component_types(self, sim_env):
+        """Test that a compartment and a vent cannot share an id."""
+        office = Compartment(id="Office")
+        door = WallVent(
+            id="Office",
+            comps_ids=["Office", "OUTSIDE"],
+            bottom=0.0,
+            height=2.0,
+            width=1.0,
+            face="FRONT",
+            offset=1.0,
+        )
+        with pytest.raises(ValueError, match="in wall_vents, already used in compart"):
+            self._make(sim_env, [office], wall_vents=[door])
+
+    @pytest.mark.parametrize("name", ["Outside", "OUTSIDE"])
+    def test_compartment_named_outside(self, sim_env, name):
+        """Test that a compartment cannot have the name CFAST uses for the exterior."""
+        with pytest.raises(ValueError, match="cannot be named 'Outside' or 'OUTSIDE'"):
+            self._make(sim_env, [Compartment(id=name)])
+
+    def test_target_material_id_max_length(self, sim_env):
+        """Test the 16-byte limit, which applies to targets but not to surfaces."""
+        material = Material(
+            id="é" * 8 + "a",
+            material="Gypsum Board",
+            conductivity=0.17,
+            density=790,
+            specific_heat=0.9,
+            thickness=0.016,
+        )
+        room = Compartment(id="ROOM1", wall_mat_id=material.id, wall_thickness=0.016)
+        model = self._make(sim_env, [room], material_properties=[material])
+        target = Device.create_target(
+            id="T1",
+            comp_id="ROOM1",
+            location=[1.0, 1.0, 1.0],
+            type="PLATE",
+            material_id=material.id,
+            normal=[0, 0, 1],
+        )
+        with pytest.raises(ValueError, match="the maximum is 16 characters"):
+            model.add(target)
+
+    def test_fire_id_max_length_in_bytes(self, sim_env, room1):
+        """Test that the limit also applies to fires and counts "é" as 2, as in CFAST."""
+        fire = Fire(id="é" * 26, comp_id="ROOM1", fire_id="PU", location=[1.0, 1.0])
+        with pytest.raises(ValueError, match="the maximum is 50 characters"):
+            self._make(sim_env, [room1], fires=[fire])
+
+    @pytest.mark.parametrize(
+        ("leak_area_ratio", "max_length"),
+        [((0, 0), 50), ((0, 0, 0.001), 37)],
+    )
+    def test_compartment_id_max_length(self, sim_env, leak_area_ratio, max_length):
+        """Test the longest compartment id, shorter with leaks ("Ceiling Leak <id>")."""
+        room = Compartment(id="a" * max_length, leak_area_ratio=leak_area_ratio)
+        model = self._make(sim_env, [room])
+        with pytest.raises(ValueError, match=f"the maximum is {max_length}"):
+            model.update_compartment_params(id="a" * (max_length + 1))
 
     def test_shared_fire_definition_allowed(self, sim_env, room1):
         """Two fires referencing one shared definition validate cleanly."""
@@ -1943,8 +2487,8 @@ class TestCFASTModelValidateDependencies:
         with pytest.raises(ValueError, match="material_id='UNKNOWN' does not match"):
             self._make(sim_env, [room1], devices=[device])
 
-    def test_device_temperature_depth_exceeds_material_thickness(self, sim_env, room1):
-        """Test that temperature_depth >= material thickness raises ValueError."""
+    def test_device_temperature_depth_exceeds_thickness(self, sim_env, room1):
+        """Test that temperature_depth > material thickness raises ValueError."""
         mat = Material(
             id="STEEL",
             material="Steel",
@@ -1964,12 +2508,30 @@ class TestCFASTModelValidateDependencies:
             temperature_depth=0.02,
         )
         with pytest.raises(
-            ValueError, match="temperature_depth=0.02 m must be less than"
+            ValueError, match="temperature_depth=0.02 m must not exceed"
         ):
             self._make(sim_env, [room1], devices=[device], material_properties=[mat])
 
-    def test_device_temperature_depth_valid_meters(self, sim_env, room1):
-        """Test that temperature_depth < material thickness is valid."""
+    def test_device_temperature_depth_default_material(self, sim_env, room1):
+        """Test that the limit also applies to the built-in material of CFAST."""
+        device = Device(
+            id="T1",
+            comp_id="ROOM1",
+            location=[1.0, 2.0, 1.5],
+            type="PLATE",
+            material_id="DEFAULT",
+            surface_orientation="CEILING",
+            thickness=0.02,
+            depth_units="M",
+            temperature_depth=0.03,
+        )
+        with pytest.raises(
+            ValueError, match="temperature_depth=0.03 m must not exceed"
+        ):
+            self._make(sim_env, [room1], devices=[device])
+
+    def test_device_temperature_depth_own_thickness(self, sim_env, room1):
+        """Test that the limit is the thickness of the target, which is included."""
         mat = Material(
             id="STEEL",
             material="Steel",
@@ -1985,13 +2547,14 @@ class TestCFASTModelValidateDependencies:
             type="PLATE",
             material_id="STEEL",
             surface_orientation="CEILING",
+            thickness=0.02,
             depth_units="M",
-            temperature_depth=0.005,
+            temperature_depth=0.02,
         )
         model = self._make(
             sim_env, [room1], devices=[device], material_properties=[mat]
         )
-        assert model.devices[0].temperature_depth == 0.005
+        assert model.devices[0].temperature_depth == 0.02
 
     @pytest.mark.parametrize(
         "mat_attr", ["ceiling_mat_id", "wall_mat_id", "floor_mat_id"]
@@ -2050,6 +2613,8 @@ class TestCFASTModelValidateDependencies:
             comp_id="ROOM1",
             fire_id="PU",
             location=[1.0, 1.0],
+            ignition_criterion="TEMPERATURE",
+            set_point=100.0,
             device_id="UNKNOWN",
         )
         with pytest.raises(ValueError, match="device_id='UNKNOWN' does not match"):
@@ -2093,6 +2658,7 @@ class TestCFASTModelValidateDependencies:
                     comps_ids=["ROOM1", "ROOM2"],
                     offsets=[0.0, 0.0],
                     open_close_criterion="TEMPERATURE",
+                    set_point=70.0,
                     device_id="UNKNOWN",
                 ),
                 id="mechanical-vent",
@@ -2104,25 +2670,46 @@ class TestCFASTModelValidateDependencies:
         with pytest.raises(ValueError, match="device_id='UNKNOWN' does not match"):
             self._make(sim_env, [room1, room2], **{vent_type: [vent]})
 
-    def test_fire_location_outside_compartment_warning(self, sim_env, room1):
-        """Test that a fire outside compartment bounds raises UserWarning."""
-        fire = Fire(
-            id="F1",
-            comp_id="ROOM1",
-            fire_id="PU",
-            location=[10.0, 10.0],  # ROOM1 is 3x4
-        )
-        with pytest.warns(UserWarning, match="location=.* is outside compartment"):
+    @pytest.mark.parametrize("location", [[10.0, 10.0], [-3.1, 1.0], [1.0, -4.1]])
+    def test_fire_location_outside_compartment_warning(self, sim_env, room1, location):
+        """Test the warning and that it points at the caller's code."""
+        fire = Fire(id="F1", comp_id="ROOM1", fire_id="PU", location=location)
+        with pytest.warns(
+            UserWarning, match="location=.* is outside compartment"
+        ) as record:
             self._make(sim_env, [room1], fires=[fire])
+        assert record[0].filename == __file__
 
-    def test_device_location_outside_compartment_warning(self, sim_env, room1):
-        """Test that a device outside compartment bounds raises UserWarning."""
-        device = Device.create_heat_detector(
-            "HD1",
-            "ROOM1",
-            [10.0, 10.0, 10.0],
-            70.0,
-            50.0,  # ROOM1 is 3x4x2.4
-        )
-        with pytest.warns(UserWarning, match="location=.* is outside compartment"):
+    @pytest.mark.parametrize(
+        "location",
+        [[10.0, 10.0, 10.0], [-3.1, 1.0, 1.0], [1.0, -4.1, 1.0], [1.0, 1.0, -2.5]],
+    )
+    def test_device_location_outside_compartment_warning(
+        self, sim_env, room1, location
+    ):
+        """Test the warning and that it points at the caller's code."""
+        device = Device.create_heat_detector("HD1", "ROOM1", location, 70.0, 50.0)
+        with pytest.warns(
+            UserWarning, match="location=.* is outside compartment"
+        ) as record:
             self._make(sim_env, [room1], devices=[device])
+        assert record[0].filename == __file__
+
+    def test_negative_locations_do_not_warn(self, sim_env, room1):
+        """Test that positions measured from the opposite walls are accepted."""
+        fire = Fire(id="F1", comp_id="ROOM1", fire_id="PU", location=[-3.0, -0.5])
+        device = Device.create_heat_detector(
+            "HD1", "ROOM1", [-0.5, -4.0, -0.1], 70.0, 50.0
+        )
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            self._make(sim_env, [room1], fires=[fire], devices=[device])
+
+    def test_unsigned_dimensions_do_not_warn(self, sim_env):
+        """Test that NumPy unsigned dimensions do not overflow in the location checks."""
+        size = np.uint8(5)
+        room = Compartment(id="ROOM1", width=size, depth=size, height=size)  # type: ignore[arg-type]
+        fire = Fire(id="F1", comp_id="ROOM1", fire_id="PU", location=[1.0, 1.0])
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            self._make(sim_env, [room], fires=[fire])

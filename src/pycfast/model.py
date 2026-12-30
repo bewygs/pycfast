@@ -7,15 +7,17 @@ and executing CFAST fire simulations through a Python interface.
 
 from __future__ import annotations
 
+import contextlib
 import copy
 import logging
 import os
+import re
 import shutil
 import subprocess
 import warnings
-from collections.abc import Generator
+from collections.abc import Generator, Iterator
 from pathlib import Path
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 import pandas as pd
 
@@ -29,6 +31,8 @@ from .mechanical_vent import MechanicalVent
 from .simulation_environment import SimulationEnvironment
 from .surface_connection import SurfaceConnection
 from .utils import CSV_READ_CONFIGS
+from .utils.namelist import INT_TYPES
+from .utils.stacklevel import user_stacklevel
 from .visualization import Visualization
 from .wall_vent import WallVent
 
@@ -59,6 +63,18 @@ _COMPONENT_SPECS: dict[str, tuple[type, str, str, tuple[str, ...]]] = {
 }
 # fmt: on
 
+# Attributes of CFASTModel that hold a list
+_LIST_ATTRS = {model_attr for _, model_attr, _, _ in _COMPONENT_SPECS.values()}
+_LIST_ATTRS.add("extra_arguments")
+
+
+def _absolute_path(path: str) -> str:
+    """Return the absolute path, simplified if it still leads to the same place."""
+    simplified = os.path.abspath(path)
+    if os.path.realpath(simplified) != os.path.realpath(path):
+        return str(Path(path).absolute())
+    return simplified
+
 
 def _resolve_cfast_exe(cfast_exe: str | None = None) -> str:
     """Resolve the CFAST executable path with a fallback chain.
@@ -67,7 +83,8 @@ def _resolve_cfast_exe(cfast_exe: str | None = None) -> str:
 
     1. Explicit ``cfast_exe`` argument
     2. ``CFAST`` environment variable
-    3. ``cfast`` found on the system ``PATH``
+    3. Executable of the ``cfast-bin`` package (``pycfast[cfast]`` extra)
+    4. ``cfast`` found on the system ``PATH``
 
     Parameters
     ----------
@@ -85,19 +102,29 @@ def _resolve_cfast_exe(cfast_exe: str | None = None) -> str:
         If CFAST executable can't be found.
     """
     if cfast_exe:
-        if shutil.which(cfast_exe):
-            return cfast_exe
+        found_exe = shutil.which(cfast_exe)
+        if found_exe:
+            return found_exe
         raise FileNotFoundError(
             f"CFAST executable not found or not executable: {cfast_exe!r}"
         )
 
     env_exe = os.getenv("CFAST")
     if env_exe:
-        if shutil.which(env_exe):
-            return env_exe
+        found_exe = shutil.which(env_exe)
+        if found_exe:
+            return found_exe
         raise FileNotFoundError(
             f"CFAST executable from $CFAST env var not found or not executable: {env_exe!r}"
         )
+
+    try:
+        import cfast_bin
+    except ImportError:
+        pass
+    else:
+        bundled_exe: str = cfast_bin.executable()
+        return bundled_exe
 
     system_exe = shutil.which("cfast")
     if system_exe:
@@ -105,12 +132,37 @@ def _resolve_cfast_exe(cfast_exe: str | None = None) -> str:
 
     msg = (
         "CFAST executable not found. Please either:\n"
+        '  - Install it with: pip install "pycfast[cfast]"\n'
         "  - Add 'cfast' to your system PATH\n"
         "  - Set the CFAST environment variable\n"
         "  - Pass cfast_exe='/path/to/cfast' to CFASTModel()\n\n"
-        "CFAST can be downloaded from: https://pages.nist.gov/cfast/"
+        "CFAST can also be downloaded from: https://pages.nist.gov/cfast/"
     )
     raise FileNotFoundError(msg)
+
+
+def _get_stop_reason(output: str) -> str:
+    """Return a sentence with the reason CFAST gives for stopping, or ``""``."""
+    patterns = (
+        # The reason, the input line being read (optional), then the exit line
+        r"^(.+)\n(?:Error on line .*\n)?\*\*\*Error exit from",
+        r"^(Maximum iteration exit)",
+        # CFAST can also stop without an exit line, or crash (the message then
+        # depends on the compiler, gfortran or Intel)
+        r"^(\*\*\*Error.*|Fortran runtime error.*|forrtl: severe.*)",
+    )
+    for pattern in patterns:
+        match = re.search(pattern, output, re.MULTILINE)
+        if match:
+            return f" CFAST reported: {match[1].strip(' *')}"
+    return ""
+
+
+class _CFASTRunError(subprocess.CalledProcessError):
+    """CalledProcessError with the reason given by CFAST in its message."""
+
+    def __str__(self) -> str:
+        return super().__str__() + _get_stop_reason(f"{self.stdout}\n{self.stderr}")
 
 
 class CFASTModel:
@@ -148,7 +200,8 @@ class CFASTModel:
     visualizations: List[Visualization]
         List of Smokeview visualization definitions
     file_name: str
-        Name of the CFAST input file to generate
+        Name of the CFAST input file to generate. ``.in`` is added if the name does
+        not end with it (``case.txt`` becomes ``case.txt.in``).
     cfast_exe: str
         Path to the CFAST executable
     extra_arguments: List[str]
@@ -210,6 +263,29 @@ class CFASTModel:
         self._written_content: str | None = None
 
         self._validate_dependencies()
+
+    if not TYPE_CHECKING:  # type checkers would accept any attribute name
+
+        def __setattr__(self, name: str, value: Any) -> None:
+            """Set an attribute, with a list instead of None or a generator."""
+            # The lists are read several times, a generator only once
+            if name in _LIST_ATTRS and (value is None or isinstance(value, Iterator)):
+                value = list(value or [])
+            super().__setattr__(name, value)
+
+    @property
+    def file_name(self) -> str:
+        """Name of the CFAST input file."""
+        return self._file_name
+
+    @file_name.setter
+    def file_name(self, file_name: str) -> None:
+        # CFAST 7 reads "case.in" even when we ask for "case".
+        # Adding ".in" also gives "room_v1.5" and "room_v1.7" their own CSV files.
+        path = Path(file_name)
+        if path.suffix.lower() != ".in":
+            path = path.with_name(f"{path.name}.in")
+        self._file_name = str(path)
 
     def __repr__(self) -> str:
         """Return a detailed string representation of the CFASTModel."""
@@ -344,11 +420,11 @@ class CFASTModel:
                * - ``'devices'``
                  - Measurements from devices/targets over time.
                * - ``'masses'``
-                 - Mass flow data for each compartment.
+                 - Mass of each species in the layers of each compartment.
                * - ``'vents'``
                  - Flow data for each vent over time.
                * - ``'walls'``
-                 - Heat transfer data for each wall over time.
+                 - Surface temperatures of the ceiling, walls and floor over time.
                * - ``'zone'``
                  - Zone-specific data.
                * - ``'diagnostics'``
@@ -362,20 +438,33 @@ class CFASTModel:
         Raises
         ------
         subprocess.CalledProcessError:
-            If CFAST execution fails
+            If CFAST execution fails. The message ends with the reason given by
+            CFAST, when there is one.
         FileNotFoundError:
             If CFAST executable is not found
         pd.errors.ParserError:
             If output CSV files cannot be parsed
+        ValueError:
+            If the file name has more than 64 characters before ``.in``, more
+            than 7 dashes, or both ``-F`` and ``-C``: CFAST 7 cannot run it.
+            Also if the model is no longer valid, for example after
+            ``model.fires.append(...)`` with an unknown ``comp_id``.
 
         Warns
         -----
         RuntimeWarning
-            If CFAST execution exceeds the timeout, or if an expected output
-            CSV file is missing, empty, or cannot be read.
+            If CFAST execution exceeds the timeout, if CFAST does not report a
+            normal exit (for example when it stops at ``max_iteration``), if an
+            expected output CSV file is missing, empty, or cannot be read, or if
+            CFAST 7 would read part of the file name as a command-line option.
 
         Warnings
         --------
+        CFAST 7 reads ``-I``, ``-O`` and ``-V`` inside the input file name as
+        command-line options, in upper or lower case. With a name such as
+        ``my-input.in`` or ``room-v2.in``, results can be missing or different.
+        Use ``_`` instead of ``-`` in file names.
+
         Runs executing at the same time must each use a different ``file_name``.
         CFAST names its output files after the input file, so runs sharing a
         ``file_name`` overwrite each other's files and can return the results of
@@ -398,112 +487,159 @@ class CFASTModel:
         np.float64(345.3)
 
         """
+        # Other threads can run the same model, so self.file_name must not change
+        model = copy.copy(self)
         if file_name is not None:
-            original_file_name = self.file_name
-            original_written_content = self._written_content
-            self.file_name = file_name
+            model.file_name = file_name
+
+        # CFAST 7 looks for options in the whole command line, including the
+        # file name, up to the first space or comma. Only the options that
+        # change the CSV files are checked: -I (initialization only),
+        # -O (choice of the CSV files) and -V (validation output).
+        # Can be removed once CFAST 7 is no longer supported: CFAST 8 has no
+        # command-line options (https://github.com/firemodels/cfast/pull/2521).
+        input_name = Path(model.file_name).name
+        option = re.match(r"[^ ,]*(-[iov])", input_name, re.IGNORECASE)
+        if option:
+            warnings.warn(
+                f"CFAST 7 reads '{option[1]}' in the file name '{input_name}' "
+                "as a command-line option, so results can be missing or "
+                "different. Use '_' instead of '-' in the file name.",
+                RuntimeWarning,
+                stacklevel=2,
+            )
+        # -F (full output) and -C (compact output) together stop CFAST. It also
+        # fails, or never ends, when dashes split the name in more than 8 parts.
+        read_part = re.split("[ ,]", input_name)[0].lower()
+        if ("-f" in read_part and "-c" in read_part) or read_part.count("-") > 7:
+            raise ValueError(
+                f"CFAST 7 cannot run the file name '{input_name}': it reads '-' as "
+                "the start of a command-line option, and fails with both '-f' and "
+                "'-c' or with more than 7 dashes. Use '_' instead of '-' in the "
+                "file name."
+            )
+        if len(Path(model.file_name).stem.encode()) > 64:
+            raise ValueError(
+                f"The file name '{input_name}' is too long: CFAST 7 only reads 64 "
+                "characters before '.in' (an accented letter counts for 2)."
+            )
+
+        input_file_path = model._write_input()
+        self._written_content = model._written_content
+        # Absolute, because CFAST does not run in the current directory (see below)
+        abs_cfast_exe = _absolute_path(_resolve_cfast_exe(self.cfast_exe))
+        # CFAST 7 also looks for options in directory names: with the full path
+        # "/home/me/my-outputs/case.in", it reads "-o" and most CSV files are
+        # missing. So it runs in the directory of the input file and only gets
+        # the file name.
+        cwd = os.path.dirname(input_file_path)
+
+        # Remove outputs left by a previous run with the same file_name,
+        # so they are never read as the results of this run.
+        base_name = str(Path(model.file_name).with_suffix(""))
+        stale_suffixes = (
+            *(f"_{suffix}.csv" for suffix in CSV_READ_CONFIGS),
+            *(".log", ".out", ".smv", ".plt", ".sinfo", ".status"),
+        )
+        for stale_suffix in stale_suffixes:
+            Path(base_name + stale_suffix).unlink(missing_ok=True)
 
         try:
-            input_file_path = self._write_input()
-            cfast_exe = _resolve_cfast_exe(self.cfast_exe)
-            # cfast and its input files need to be in the same directory
-            # otherwise there is a weird error where only "_zone.csv" is generated
-            cwd = os.path.dirname(input_file_path)
-
-            # Remove outputs left by a previous run with the same file_name,
-            # so they are never read as the results of this run.
-            base_name = str(Path(self.file_name).with_suffix(""))
-            stale_suffixes = (
-                *(f"_{suffix}.csv" for suffix in CSV_READ_CONFIGS),
-                *(".log", ".out", ".smv", ".plt", ".sinfo", ".status"),
+            result = subprocess.run(
+                [
+                    abs_cfast_exe,
+                    # CFAST 8 no longer appends ".in" at the end of the input file name
+                    Path(input_file_path).name,
+                    *self.extra_arguments,
+                ],
+                check=True,
+                capture_output=True,
+                text=True,
+                # CFAST can cut a line in the middle of a non-ASCII character
+                errors="replace",
+                cwd=str(cwd),
+                timeout=timeout,
             )
-            for stale_suffix in stale_suffixes:
-                stale_file = base_name + stale_suffix
-                if os.path.abspath(stale_file) != input_file_path:
-                    Path(stale_file).unlink(missing_ok=True)
-
-            try:
-                result = subprocess.run(
-                    [
-                        cfast_exe,
-                        # CFAST 8 no longer appends ".in" at the end of the input file name
-                        Path(input_file_path).name,
-                        *self.extra_arguments,
-                    ],
-                    check=True,
-                    capture_output=True,
-                    text=True,
-                    cwd=str(cwd),
-                    timeout=timeout,
-                )
-                if verbose:
-                    logger.debug("CFAST stdout:\n%s", result.stdout)
-                    logger.debug("CFAST stderr:\n%s", result.stderr)
-            except subprocess.CalledProcessError as e:
-                error_msg = f"CFAST execution failed with return code {e.returncode}"
-                # CFAST may exit before creating its log file
-                try:
-                    log_content = self._get_log()
-                except OSError:
-                    log_content = ""
-                if log_content:
-                    error_msg += f"\n\nCFAST log output:\n{log_content}"
-                if e.stderr:
-                    error_msg += f"\n\nCFAST stderr:\n{e.stderr}"
-                raise subprocess.CalledProcessError(
-                    e.returncode, e.cmd, output=e.stdout, stderr=error_msg
-                ) from e
-
-            except subprocess.TimeoutExpired:
+            if verbose:
+                logger.debug("CFAST stdout:\n%s", result.stdout)
+                logger.debug("CFAST stderr:\n%s", result.stderr)
+            # CFAST can also exit with code 0 when it stops early. With the
+            # -V option, its exit message is only written in the log.
+            output = f"{result.stdout}\n{result.stderr}\n"
+            with contextlib.suppress(OSError):
+                output += model._get_log()
+            if "Normal exit from CFAST" not in output:
                 warnings.warn(
-                    f"CFAST execution exceeded timeout of {timeout} seconds. Attempting to read available output files.",
+                    f"CFAST did not report a normal exit for '{model.file_name}', "
+                    f"so results can be truncated.{_get_stop_reason(output)}",
                     RuntimeWarning,
                     stacklevel=2,
                 )
-            dataframes = {}
+        except subprocess.CalledProcessError as e:
+            error_msg = f"CFAST execution failed with return code {e.returncode}"
+            # CFAST may exit before creating its log file
+            try:
+                log_content = model._get_log()
+            except OSError:
+                log_content = ""
+            if log_content:
+                error_msg += f"\n\nCFAST log output:\n{log_content}"
+            if e.stderr:
+                error_msg += f"\n\nCFAST stderr:\n{e.stderr}"
+            raise _CFASTRunError(
+                e.returncode, e.cmd, output=e.stdout, stderr=error_msg
+            ) from e
 
-            optional_csvs = {"diagnostics"}
-            # CFAST only writes _zone.csv when the Smokeview output is enabled
-            if self.simulation_environment.smokeview == 0:
-                optional_csvs.add("zone")
-            for suffix, read_params in CSV_READ_CONFIGS.items():
-                csv_file = base_name + "_" + suffix + ".csv"
-                if os.path.exists(csv_file):
-                    try:
-                        read_args = {
-                            k: v for k, v in read_params.items() if v is not None
-                        }
-                        df = pd.read_csv(csv_file, **read_args)  # type: ignore[call-overload]
-                        dataframes[suffix] = df
-                    except pd.errors.EmptyDataError:
-                        warnings.warn(
-                            f"Output CSV is empty: {csv_file}",
-                            RuntimeWarning,
-                            stacklevel=2,
+        except subprocess.TimeoutExpired:
+            warnings.warn(
+                f"CFAST execution of '{model.file_name}' exceeded timeout of {timeout} seconds. Attempting to read available output files.",
+                RuntimeWarning,
+                stacklevel=2,
+            )
+        dataframes = {}
+
+        optional_csvs = {"diagnostics"}
+        # CFAST only writes _zone.csv when the Smokeview output is enabled
+        if self.simulation_environment.smokeview == 0:
+            optional_csvs.add("zone")
+        for suffix, read_params in CSV_READ_CONFIGS.items():
+            csv_file = base_name + "_" + suffix + ".csv"
+            if os.path.exists(csv_file):
+                try:
+                    read_args = {k: v for k, v in read_params.items() if v is not None}
+                    # CFAST splits longer rows over several lines
+                    if len(pd.read_csv(csv_file, nrows=0).columns) > 16384:
+                        raise ValueError(
+                            "CFAST supports a maximum of 16384 columns, use "
+                            "fewer devices or vents"
                         )
-                        dataframes[suffix] = pd.DataFrame()
-                        continue
-                    except Exception as e:
-                        warnings.warn(
-                            f"Failed to read CSV file: {csv_file}. Error: {e}",
-                            RuntimeWarning,
-                            stacklevel=2,
-                        )
-                        dataframes[suffix] = None
-                else:
-                    if suffix not in optional_csvs:
-                        warnings.warn(
-                            f"Expected output CSV file not found: {csv_file}",
-                            RuntimeWarning,
-                            stacklevel=2,
-                        )
+                    df = pd.read_csv(csv_file, **read_args)  # type: ignore[call-overload]
+                    dataframes[suffix] = df
+                except pd.errors.EmptyDataError:
+                    warnings.warn(
+                        f"Output CSV is empty: {csv_file}",
+                        RuntimeWarning,
+                        stacklevel=2,
+                    )
+                    dataframes[suffix] = pd.DataFrame()
+                    continue
+                except Exception as e:
+                    warnings.warn(
+                        f"Failed to read CSV file: {csv_file}. Error: {e}",
+                        RuntimeWarning,
+                        stacklevel=2,
+                    )
                     dataframes[suffix] = None
+            else:
+                if suffix not in optional_csvs:
+                    warnings.warn(
+                        f"Expected output CSV file not found: {csv_file}",
+                        RuntimeWarning,
+                        stacklevel=2,
+                    )
+                dataframes[suffix] = None
 
-            return dataframes
-        finally:
-            if file_name is not None:
-                self.file_name = original_file_name
-                self._written_content = original_written_content
+        return dataframes
 
     def update_fire_params(
         self,
@@ -574,6 +710,7 @@ class CFASTModel:
         ... )
         """
         new_model = copy.deepcopy(self)
+        new_model._written_content = None
         if getattr(new_model, "simulation_environment", None) is None:
             raise ValueError("Model has no simulation_environment object")
 
@@ -903,7 +1040,7 @@ class CFASTModel:
         """Resolve an identifier (index or id string) against a component list."""
         _, attr, label, id_fields = _COMPONENT_SPECS[kind]
 
-        if isinstance(identifier, int):
+        if isinstance(identifier, INT_TYPES):
             return identifier
 
         if isinstance(identifier, str):
@@ -931,6 +1068,7 @@ class CFASTModel:
         """
         _, attr, label, _ = _COMPONENT_SPECS[kind]
         new_model = copy.deepcopy(self)
+        new_model._written_content = None
         coll = getattr(new_model, attr)
         if not coll:
             raise ValueError(f"Model has no {label} to update")
@@ -951,6 +1089,7 @@ class CFASTModel:
         """Append a component to the relevant list and return a new model."""
         _, attr, _, _ = _COMPONENT_SPECS[kind]
         new_model = copy.deepcopy(self)
+        new_model._written_content = None
         getattr(new_model, attr).append(component)
         new_model._validate_dependencies()
         return new_model
@@ -999,6 +1138,12 @@ class CFASTModel:
         str
             Absolute path to the saved input file.
 
+        Raises
+        ------
+        ValueError
+            If the model is no longer valid, for example after
+            ``model.fires.append(...)`` with an unknown ``comp_id``.
+
         Examples
         --------
         >>> # Save with default filename
@@ -1007,16 +1152,14 @@ class CFASTModel:
         >>> # Save backup without changing model's file_name
         >>> backup_path = model.save(file_name="backup/model_v1.in")  # doctest: +SKIP
         """
+        # Same as in run()
+        model = copy.copy(self)
         if file_name is not None:
-            original_file_name = self.file_name
-            self.file_name = file_name
+            model.file_name = file_name
 
-        try:
-            abs_input_file_path = self._write_input()
-            return abs_input_file_path
-        finally:
-            if file_name is not None:
-                self.file_name = original_file_name
+        abs_input_file_path = model._write_input()
+        self._written_content = model._written_content
+        return abs_input_file_path
 
     def summary(self) -> None:
         """
@@ -1104,7 +1247,8 @@ class CFASTModel:
             If log file cannot be read
         """
         log_file_path = Path(self.file_name).with_suffix(".log").resolve()
-        with open(log_file_path) as f:
+        # log can contain a cut character
+        with open(log_file_path, errors="replace") as f:
             return f.read()
 
     def _write_input(self) -> str:
@@ -1140,7 +1284,9 @@ class CFASTModel:
         The file is written to the current working directory unless
         an absolute path is specified in file_name.
         """
-        abs_input_file_path = os.path.abspath(self.file_name)
+        # The lists of components can change after the model is created
+        self._validate_dependencies()
+        abs_input_file_path = _absolute_path(self.file_name)
         content_parts = []
 
         try:
@@ -1194,8 +1340,12 @@ class CFASTModel:
         """
         Validate all component dependencies and CFAST compatibility constraints.
 
-        - Duplicate ``id`` within any component list (compartments, fires, devices,
+        - Duplicate ``id`` among all the components (compartments, fires, devices,
           wall/ceiling-floor/mechanical vents, material properties).
+        - ``id`` longer than 50 characters, or 37 for a compartment with leaks
+          (materials are not checked).
+        - ``material_id`` of a target longer than 16 characters.
+        - Compartment named ``"Outside"`` or ``"OUTSIDE"``.
         - More than 100 compartments (hard CFAST limit).
         - ``comp_id`` of a fire, device, vent, surface connection, or visualization
           referencing an undefined compartment (``"OUTSIDE"`` is accepted as second
@@ -1221,7 +1371,7 @@ class CFASTModel:
                 f"CFAST needs a minimum of 1 and supports a maximum of 100 compartments, got {len(self.compartments)}."
             )
 
-        # Duplicate IDs within each component type
+        # Duplicate IDs, CFAST compares all the component types together
         check_lists: list[tuple[str, list[Any]]] = [
             ("compartments", self.compartments),
             ("fires", self.fires),
@@ -1231,16 +1381,46 @@ class CFASTModel:
             ("mechanical_vents", self.mechanical_vents),
             ("material_properties", self.material_properties),
         ]
+        seen: dict[str, str] = {}
         for label, items in check_lists:
-            seen: set[str] = set()
             for item in items:
                 if item.id in seen:
-                    raise ValueError(f"Duplicate id '{item.id}' found in {label}.")
-                seen.add(item.id)
+                    raise ValueError(
+                        f"Duplicate id '{item.id}' found in {label}, already used in "
+                        f"{seen[item.id]}. Each component needs its own id."
+                    )
+                seen[item.id] = label
+
+        # CFAST cuts the names in the CSV headers at 50 bytes, then skips their values,
+        # which shifts the next columns.
+        for label, items in check_lists:
+            if label == "material_properties":  # no column in the results
+                continue
+            for item in items:
+                leaks = any(getattr(item, "leak_area_ratio", None) or ())
+                # The longest leak name is "Ceiling Leak <id>", which leaves 37 bytes
+                # for the id
+                max_length = 37 if leaks else 50
+                if len(str(item.id).encode()) > max_length:
+                    raise ValueError(
+                        f"Id '{item.id}' found in {label} is too long: the maximum is "
+                        f"{max_length} characters"
+                        f"{' with leak_area_ratio' if leaks else ''} "
+                        "(an accented letter counts for 2). CFAST would shift the "
+                        "columns of the results."
+                    )
 
         comp_ids = {c.id for c in self.compartments}
         material_ids = {m.id for m in self.material_properties}
         device_ids = {d.id for d in self.devices}
+
+        # "Outside" shifts the columns of the results, and vents to "OUTSIDE" go to
+        # the exterior, not to the compartment
+        if comp_ids & {"Outside", "OUTSIDE"}:
+            raise ValueError(
+                "A compartment cannot be named 'Outside' or 'OUTSIDE': CFAST uses "
+                "these names for the exterior. Use another id."
+            )
 
         # comp_id of Fire/Device must exist in compartments
         for fire in self.fires:
@@ -1315,22 +1495,33 @@ class CFASTModel:
         # material_id of Device/Compartment must exist in material_properties
         for device in self.devices:
             m_id = getattr(device, "material_id", None)
-            if m_id is not None and m_id not in material_ids:
+            # ("DEFAULT" is a built-in CFAST material for targets)
+            if m_id not in {None, "DEFAULT"} and m_id not in material_ids:
                 raise ValueError(
                     f"Device '{device.id}': material_id='{m_id}' does not match any defined material."
                 )
+            if device.type in {"PLATE", "CYLINDER"} and len(str(m_id).encode()) > 16:
+                raise ValueError(
+                    f"Device '{device.id}': material_id='{m_id}' is too long for a "
+                    "target: the maximum is 16 characters (an accented letter counts "
+                    "for 2). CFAST would not find the material, or use another one."
+                )
             if (
                 m_id is not None
-                and m_id in material_map
+                and (device.thickness or m_id in material_map)
                 and device.type in {"PLATE", "CYLINDER"}
                 and getattr(device, "depth_units", None) == "M"
                 and device.temperature_depth is not None
-                and device.temperature_depth >= material_map[m_id].thickness
             ):
-                raise ValueError(
-                    f"Device '{device.id}': temperature_depth={device.temperature_depth} m must be less than "
-                    f"material '{m_id}' thickness={material_map[m_id].thickness} m."
-                )
+                if device.thickness:
+                    thickness = device.thickness
+                else:
+                    thickness = material_map[m_id].thickness
+                if device.temperature_depth > thickness:
+                    raise ValueError(
+                        f"Device '{device.id}': temperature_depth={device.temperature_depth} m must not exceed "
+                        f"the target thickness={thickness} m."
+                    )
 
         for comp in self.compartments:
             for attr in ("ceiling_mat_id", "wall_mat_id", "floor_mat_id"):
@@ -1383,12 +1574,15 @@ class CFASTModel:
                 and len(fire.location) == 2
             ):
                 x, y = fire.location
-                if not (0 <= x <= fire_comp.width) or not (0 <= y <= fire_comp.depth):
+                # CFAST measures negative positions from the opposite wall
+                if not (-fire_comp.width <= x <= fire_comp.width) or not (
+                    -fire_comp.depth <= y <= fire_comp.depth
+                ):
                     warnings.warn(
                         f"Fire '{fire.id}': location={fire.location} is outside compartment "
                         f"'{fire_comp.id}' dimensions ({fire_comp.width} x {fire_comp.depth}).",
                         UserWarning,
-                        stacklevel=2,
+                        stacklevel=user_stacklevel(),
                     )
 
         # Device position outside compartment dimensions
@@ -1402,16 +1596,17 @@ class CFASTModel:
                 and len(device.location) == 3
             ):
                 x, y, z = device.location
+                # CFAST measures negative positions from the opposite wall or the ceiling
                 if (
-                    not (0 <= x <= dev_comp.width)
-                    or not (0 <= y <= dev_comp.depth)
-                    or not (0 <= z <= dev_comp.height)
+                    not (-dev_comp.width <= x <= dev_comp.width)
+                    or not (-dev_comp.depth <= y <= dev_comp.depth)
+                    or not (-dev_comp.height <= z <= dev_comp.height)
                 ):
                     warnings.warn(
                         f"Device '{device.id}': location={device.location} is outside compartment "
                         f"'{dev_comp.id}' dimensions ({dev_comp.width} x {dev_comp.depth} x {dev_comp.height}).",
                         UserWarning,
-                        stacklevel=2,
+                        stacklevel=user_stacklevel(),
                     )
 
         avail_fire_ids = {fire.id for fire in self.fires}

@@ -7,11 +7,7 @@ from unittest.mock import Mock, mock_open, patch
 
 import pytest
 
-from pycfast.parsers import (
-    CFASTParser,
-    parse_cfast_file,
-    sanitize_cfast_title_and_material,
-)
+from pycfast.parsers import CFASTParser, parse_cfast_file
 
 """
 Tests for the CFAST parser module.
@@ -98,6 +94,23 @@ class TestCFASTParser:
         finally:
             os.unlink(temp_file)
 
+    def test_parse_file_with_float_times(self, tmp_path: Path):
+        """Test that decimal times are read and written back unchanged."""
+        input_file = tmp_path / "float_times.in"
+        input_file.write_text(
+            "&HEAD VERSION = 7700, TITLE = 'Float times' /\n"
+            "&TIME SIMULATION = 60., PRINT = 0.5, SMOKEVIEW = 15., SPREADSHEET = 7.5 /\n"
+            "&COMP ID = 'Room1', DEPTH = 5, HEIGHT = 3, WIDTH = 4, ORIGIN = 0, 0, 0 /\n"
+            "&TAIL /\n"
+        )
+
+        model = parse_cfast_file(input_file)
+
+        assert (
+            "&TIME SIMULATION = 60.0 PRINT = 0.5 SMOKEVIEW = 15.0 SPREADSHEET = 7.5 /"
+            in model.simulation_environment.to_input_string()
+        )
+
     def test_parse_file_with_materials(self):
         """Test parsing a file with material properties."""
         content_with_materials = """&HEAD VERSION = 7600, TITLE = 'Material Test' /
@@ -133,6 +146,7 @@ class TestCFASTParser:
                                &COMP ID = 'Room1', DEPTH = 5, HEIGHT = 3, WIDTH = 4, ORIGIN = 0, 0, 0 /
                                &FIRE ID = 'Fire1', COMP_ID = 'Room1', FIRE_ID = 'TestFire', LOCATION = 2.5, 2.5 /
                                &CHEM ID = 'TestFire' CARBON = 1 HYDROGEN = 4 OXYGEN = 0 NITROGEN = 0 CHLORINE = 0 HEAT_OF_COMBUSTION = 50000 RADIATIVE_FRACTION = 0.35 /
+                               &TABL ID = 'TestFire' DATA = 0, 100, 0, 0.1, 0, 0, 0, 0, 0 /
                                &TAIL /"""
 
         with tempfile.NamedTemporaryFile(mode="w", suffix=".in", delete=False) as f:
@@ -345,7 +359,54 @@ class TestCFASTParser:
         finally:
             os.unlink(temp_file)
 
-    # can be removed with SurfaceConnection in PyCFAST 0.4.0
+    def test_parse_file_with_unknown_keys(self, tmp_path: Path) -> None:
+        """Test that each unknown key warns once per block type, except FYI and VERSION."""
+        source = tmp_path / "source.in"
+        source.write_text(
+            "&HEAD VERSION = 7700, TITLE = 'Test' /\n"
+            "&MISC overwrite = .TRUE. /\n"
+            "&COMP ID = 'R1' DEPTH = 4 HEIGHT = 3 WIDTH = 4 ORIGIN = 0, 0, 0"
+            " FYI = 'comment' WIDHT = 5 /\n"
+            "&COMP ID = 'R2' DEPTH = 4 HEIGHT = 3 WIDTH = 4 ORIGIN = 4, 0, 0"
+            " WIDHT = 5 /\n"
+            "&VENT TYPE = 'WALL' ID = 'V1' COMP_IDS = 'R1', 'R2' BOTTOM = 0"
+            " HEIGHT = 2 WIDTH = 1 FACE = 'RIGHT' OFFSET = 1 WIDHT = 5 /\n"
+        )
+        with pytest.warns(UserWarning) as record:
+            CFASTParser().parse_file(source)
+        assert [str(w.message) for w in record] == [
+            f"&{block}: key '{key}' is not supported by PyCFAST and is ignored."
+            for block, key in [
+                ("MISC", "OVERWRITE"),
+                ("COMP", "WIDHT"),
+                ("VENT", "WIDHT"),
+            ]
+        ]
+
+    @pytest.mark.parametrize(
+        "block, message",
+        [
+            (
+                "&MATL ID = 'M1' CONDUCTIVITY = 0.16 /",
+                "&MATL 'M1': Missing required parameter: DENSITY",
+            ),
+            (
+                "&MATL ID = 'M1' CONDUCTIVITY = 'high' /",
+                "&MATL 'M1': Parameter CONDUCTIVITY could not be converted",
+            ),
+            ("&MATL DENSITY = 800 /", "&MATL: Missing required parameter: ID"),
+        ],
+    )
+    def test_parse_file_error_names_block(
+        self, tmp_path: Path, block: str, message: str
+    ) -> None:
+        """Test that a missing or invalid key error names the block and its ID."""
+        source = tmp_path / "source.in"
+        source.write_text(f"&HEAD VERSION = 7700, TITLE = 'Test' /\n{block}\n")
+        with pytest.raises(ValueError, match=f"^{message}"):
+            CFASTParser().parse_file(source)
+
+    # can be removed with SurfaceConnection in PyCFAST 0.5.0
     def test_parse_file_keeps_conn_blocks(self, tmp_path: Path) -> None:
         """Test that &CONN blocks are parsed and written back on save."""
         input_file = tmp_path / "conn.in"
@@ -719,6 +780,78 @@ class TestCFASTParser:
         assert vent.face == "FRONT"
         assert vent.offset == 1.0
 
+    @pytest.mark.parametrize(
+        "bottom, extent, height",
+        [
+            (0.5, "TOP = 2", 1.5),
+            (0.5, "TOP = -0.5", 2.0),
+            (0.5, "TOP = 2 HEIGHT = 1", 1.5),
+            (0.5, "TOP = 0 HEIGHT = 1", 1.0),
+            (-2, "TOP = 2", 1.0),
+            (-2, "TOP = -0.5", 1.5),
+            (-2, "HEIGHT = 1", 1.0),
+        ],
+        ids=[
+            "positive",
+            "top-from-ceiling",
+            "with-height",
+            "zero-uses-height",
+            "bottom-from-ceiling",
+            "both-from-ceiling",
+            "bottom-from-ceiling-with-height",
+        ],
+    )
+    def test_wall_vent_top_round_trip(
+        self, tmp_path: Path, bottom: float, extent: str, height: float
+    ):
+        """Test that TOP is converted to HEIGHT, even with &VENT before &COMP."""
+        source = tmp_path / "source.in"
+        source.write_text(
+            "&HEAD VERSION = 7700, TITLE = 'Test' /\n"
+            f"&VENT TYPE = 'WALL' ID = 'V1' COMP_IDS = 'R1', 'R2' BOTTOM = {bottom}"
+            f" {extent} WIDTH = 1 FACE = 'FRONT' OFFSET = 1 /\n"
+            "&COMP ID = 'R2' DEPTH = 4 HEIGHT = 5 WIDTH = 4 ORIGIN = 0, 0, 0 /\n"
+            "&COMP ID = 'R1' DEPTH = 4 HEIGHT = 3 WIDTH = 4 ORIGIN = 0, 0, 0 /\n"
+        )
+        saved = tmp_path / "saved.in"
+        parse_cfast_file(source, saved).save()
+
+        vent = parse_cfast_file(saved).wall_vents[0]
+        assert (vent.bottom, vent.height) == (bottom, height)
+
+    def test_wall_vent_top_never_above_ceiling(self):
+        """Test that rounding keeps BOTTOM + HEIGHT at or below TOP."""
+        parser = CFASTParser()
+        params = {
+            "ID": "V1",
+            "COMP_IDS": ["R1", "OUTSIDE"],
+            "BOTTOM": 0.7,
+            "TOP": 2.9,  # 0.7 + (2.9 - 0.7) > 2.9
+            "WIDTH": 1,
+            "OFFSET": 0,
+        }
+
+        parser._parse_wall_vent(params)
+
+        height = parser.wall_vents[0].height
+        assert height == pytest.approx(2.2)
+        assert 0.7 + height <= 2.9
+
+    def test_wall_vent_negative_top_unknown_compartment(self):
+        """Test that a negative TOP needs the first compartment."""
+        parser = CFASTParser()
+        params = {
+            "ID": "V1",
+            "COMP_IDS": ["R1", "OUTSIDE"],
+            "BOTTOM": 0,
+            "TOP": -0.5,
+            "WIDTH": 1,
+            "OFFSET": 0,
+        }
+
+        with pytest.raises(ValueError, match="'V1': a negative TOP or BOTTOM needs"):
+            parser._parse_wall_vent(params)
+
     def test_parse_ceiling_floor_vent(self):
         """Test ceiling/floor vent parsing."""
         parser = CFASTParser()
@@ -809,19 +942,20 @@ class TestCFASTParser:
     def test_parse_table_block_labels(self):
         """Test TABL block parsing with LABELS stores them keyed by fire_id."""
         parser = CFASTParser()
-        params = {"ID": "TestFire", "LABELS": ["time", "HRR"]}
+        params = {"ID": "TestFire", "LABELS": ["TIME", "HRR"]}
 
         parser._parse_table_block(params)
 
         assert parser._fire_labels["TestFire"] == ["TIME", "HRR"]
 
-    def test_parse_table_block_labels_without_time(self):
-        """Test TABL LABELS without a TIME column raise, as in CFAST."""
+    @pytest.mark.parametrize("missing", ["TIME", "HRR"])
+    def test_parse_table_block_missing_label(self, missing):
+        """Test TABL LABELS without a TIME or HRR column raise."""
         parser = CFASTParser()
-        params = {"ID": "TestFire", "LABELS": ["HRR", "AREA"]}
+        labels = [label for label in ("TIME", "HRR", "AREA") if label != missing]
 
-        with pytest.raises(ValueError, match="TIME"):
-            parser._parse_table_block(params)
+        with pytest.raises(ValueError, match=f"must include '{missing}'"):
+            parser._parse_table_block({"ID": "TestFire", "LABELS": labels})
 
     def test_parse_table_block_data(self):
         """Test TABL block parsing with DATA stores rows keyed by fire_id."""
@@ -994,16 +1128,22 @@ class TestCFASTParser:
         ):
             parser._parse_connection_block(params)
 
-    def test_parse_vent_block_unknown_type(self):
+    @pytest.mark.parametrize("vent_type", ["UNKNOWN_VENT", "wall"])
+    def test_parse_vent_block_unknown_type(self, vent_type):
         """Test VENT block parsing with unknown vent type."""
         parser = CFASTParser()
         params = {
-            "TYPE": "UNKNOWN_VENT",
+            "TYPE": vent_type,
             "ID": "Unknown1",
         }
 
-        with pytest.raises(ValueError, match="Unknown vent type: UNKNOWN_VENT"):
+        with pytest.raises(ValueError, match=f"Unknown vent type: {vent_type}"):
             parser._parse_vent_block(params)
+
+    def test_parse_vent_block_missing_type(self):
+        """Test VENT block parsing without a vent type."""
+        with pytest.raises(ValueError, match="Missing required parameter: TYPE"):
+            CFASTParser()._parse_vent_block({"ID": "V1"})
 
     def test_vent_block_routing(self):
         """Test that VENT blocks are routed to correct parsers."""
@@ -1097,66 +1237,256 @@ class TestCFASTParser:
             parser._parse_device_block({"ID": "device1", "COMP_ID": "comp1"})
 
 
-class TestSanitizeCFASTTitleAndMaterial:
-    """Test class for sanitize_cfast_title_and_material function."""
-
-    def test_sanitize_title_with_quotes(self):
-        """Test sanitizing TITLE with quotes."""
-        content = "&HEAD TITLE = 'Test, Title/With \"Special\" Chars' /"
-        result = sanitize_cfast_title_and_material(content)
-        assert "TITLE = 'Test Title With Special Chars'" in result
-
-    def test_sanitize_material_with_special_chars(self):
-        """Test sanitizing MATERIAL with special characters."""
-        content = "&MATL MATERIAL = 'Gypsum, Board/Wall \"Material\"' /"
-        result = sanitize_cfast_title_and_material(content)
-        assert "MATERIAL = 'Gypsum Board Wall Material'" in result
-
-    def test_sanitize_double_quotes(self):
-        """Test sanitizing with double quotes."""
-        content = '&HEAD TITLE = "Test, Title/With Special Chars" /'
-        result = sanitize_cfast_title_and_material(content)
-        assert "TITLE = 'Test Title With Special Chars'" in result
-
-    def test_sanitize_no_quotes(self):
-        """Test sanitizing unquoted values."""
-        content = "&HEAD TITLE = TestTitle /"
-        result = sanitize_cfast_title_and_material(content)
-        assert "TITLE = 'TestTitle'" in result
-
-    def test_sanitize_multiple_values(self):
-        """Test sanitizing multiple TITLE/MATERIAL values."""
-        content = """&HEAD TITLE = 'Test, Title' /
-                     &MATL MATERIAL = 'Steel/Plate' /"""
-        result = sanitize_cfast_title_and_material(content)
-        assert "TITLE = 'Test Title'" in result
-        assert "MATERIAL = 'Steel Plate'" in result
-
-    def test_sanitize_leaves_other_params_unchanged(self):
-        """Test that other parameters are left unchanged."""
-        content = (
-            "&HEAD TITLE = 'Test, Title' VERSION = 7600, OTHER = 'value, with/chars' /"
-        )
-        result = sanitize_cfast_title_and_material(content)
-        assert "TITLE = 'Test Title'" in result
-        assert "VERSION = 7600" in result
-        assert "OTHER = 'value, with/chars'" in result  # Should be unchanged
-
-    def test_sanitize_collapsed_whitespace(self):
-        """Test that multiple whitespaces are collapsed."""
-        content = "&HEAD TITLE = 'Test    Multiple   Spaces' /"
-        result = sanitize_cfast_title_and_material(content)
-        assert "TITLE = 'Test Multiple Spaces'" in result
-
-    def test_sanitize_doubled_apostrophes(self):
-        """Test handling of doubled apostrophes."""
-        content = "&HEAD TITLE = 'Test''s Title' /"
-        result = sanitize_cfast_title_and_material(content)
-        assert "TITLE = 'Tests Title'" in result
-
-
 class TestParseCFASTFile:
     """Test class for parse_cfast_file function."""
+
+    @pytest.mark.parametrize(
+        "name", ["Bob's room", 'Room "A"', "GYP1/2", "Wood, oak (3/4 in)"]
+    )
+    def test_special_characters_round_trip(self, tmp_path: Path, name: str):
+        """Test that names with special characters survive parsing and saving."""
+        value = name.replace("'", "''")
+        source = tmp_path / "source.in"
+        source.write_text(
+            f"&HEAD VERSION = 7700, TITLE = '{value}' /\n"
+            "&TIME SIMULATION = 60 /\n"
+            f"&MATL ID = 'M {value}' MATERIAL = '{value}', CONDUCTIVITY = 0.16"
+            " DENSITY = 790 SPECIFIC_HEAT = 0.9, THICKNESS = 0.016 EMISSIVITY = 0.9 /\n"
+            f"&COMP ID = '{value}' DEPTH = 4 HEIGHT = 3 WIDTH = 4"
+            f" WALL_MATL_ID = 'M {value}' WALL_THICKNESS = 0.016 ORIGIN = 0, 0, 0 /\n"
+            f"&VENT TYPE = 'WALL' ID = 'V1' COMP_IDS = '{value}', 'OUTSIDE'"
+            " BOTTOM = 0 HEIGHT = 2 WIDTH = 1 FACE = 'FRONT' OFFSET = 1 /\n"
+        )
+        saved = tmp_path / "saved.in"
+        parse_cfast_file(source, saved).save()
+
+        model = parse_cfast_file(saved)
+        assert model.simulation_environment.title == name
+        assert model.material_properties[0].id == f"M {name}"
+        assert model.material_properties[0].material == name
+        assert model.compartments[0].id == name
+        assert model.wall_vents[0].comps_ids == (name, "OUTSIDE")
+
+    def test_o2_and_flow_coefficient_round_trip(self, tmp_path: Path):
+        """Test that oxygen fractions and FLOW_COEFFICIENT survive parsing and saving."""
+        source = tmp_path / "source.in"
+        source.write_text(
+            "&HEAD VERSION = 7700, TITLE = 'Test' /\n"
+            "&INIT PRESSURE = 101325 INTERIOR_O2_MASS_FRACTION = 0.18,"
+            " EXTERIOR_O2_MASS_FRACTION = 0.21 /\n"
+            "&COMP ID = 'R1' DEPTH = 4 HEIGHT = 3 WIDTH = 4 ORIGIN = 0, 0, 0"
+            " FLOW_COEFFICIENT = 0.05 /\n"
+            "&VENT TYPE = 'WALL' ID = 'V1' COMP_IDS = 'R1', 'OUTSIDE' BOTTOM = 0"
+            " HEIGHT = 2 WIDTH = 1 FACE = 'FRONT' OFFSET = 1 FLOW_COEFFICIENT = 0.3 /\n"
+        )
+        saved = tmp_path / "saved.in"
+        parse_cfast_file(source, saved).save()
+
+        model = parse_cfast_file(saved)
+        assert model.simulation_environment.interior_o2_mass_fraction == 0.18
+        assert model.simulation_environment.exterior_o2_mass_fraction == 0.21
+        assert model.compartments[0].flow_coefficient == 0.05
+        assert model.wall_vents[0].flow_coefficient == 0.3
+
+    @pytest.mark.parametrize(
+        "vent",
+        [
+            "TYPE = 'WALL' BOTTOM = 0 HEIGHT = 2 WIDTH = 1 FACE = 'FRONT' OFFSET = 1",
+            "TYPE = 'CEILING' AREA = 1 SHAPE = 'ROUND' OFFSETS = 1, 1",
+            "TYPE = 'MECHANICAL' AREAS = 1, 1 HEIGHTS = 2, 2 FLOW = 1",
+        ],
+        ids=["wall", "ceiling", "mechanical"],
+    )
+    def test_vent_without_criterion_round_trip(self, tmp_path: Path, vent: str):
+        """Test that T and F are kept when CRITERION is missing."""
+        source = tmp_path / "source.in"
+        source.write_text(
+            "&HEAD VERSION = 7700, TITLE = 'Test' /\n"
+            "&COMP ID = 'R1' DEPTH = 4 HEIGHT = 3 WIDTH = 4 ORIGIN = 0, 0, 0 /\n"
+            f"&VENT ID = 'V1' COMP_IDS = 'R1', 'OUTSIDE' {vent} T = 0, 30 F = 1, 0 /\n"
+        )
+        saved = tmp_path / "saved.in"
+        parse_cfast_file(source, saved).save()
+
+        assert "CRITERION = 'TIME' T = 0, 30 F = 1, 0" in saved.read_text()
+
+    def test_vent_single_point_round_trip(self, tmp_path: Path):
+        """Test that a constant opening given by a single T and F is kept."""
+        source = tmp_path / "source.in"
+        source.write_text(
+            "&HEAD VERSION = 7700, TITLE = 'Test' /\n"
+            "&COMP ID = 'R1' DEPTH = 4 HEIGHT = 3 WIDTH = 4 ORIGIN = 0, 0, 0 /\n"
+            "&VENT TYPE = 'WALL' ID = 'V1' COMP_IDS = 'R1', 'OUTSIDE' BOTTOM = 0"
+            " HEIGHT = 2 WIDTH = 1 FACE = 'FRONT' OFFSET = 1 T = 0 F = 0.5 /\n"
+        )
+        saved = tmp_path / "saved.in"
+        parse_cfast_file(source, saved).save()
+
+        assert "T = 0 F = 0.5" in saved.read_text()
+
+    def test_target_depth_defaults_round_trip(self, tmp_path: Path):
+        """Test that a missing TEMPERATURE_DEPTH or DEPTH_UNITS gets the CFAST default."""
+        source = tmp_path / "source.in"
+        source.write_text(
+            "&HEAD VERSION = 7700, TITLE = 'Test' /\n"
+            "&MATL ID = 'M1' MATERIAL = 'M1' CONDUCTIVITY = 0.16 DENSITY = 790"
+            " SPECIFIC_HEAT = 0.9 THICKNESS = 0.016 EMISSIVITY = 0.9 /\n"
+            "&COMP ID = 'R1' DEPTH = 4 HEIGHT = 3 WIDTH = 4 ORIGIN = 0, 0, 0 /\n"
+            "&DEVC ID = 'T1' COMP_ID = 'R1' LOCATION = 1, 1, 1 TYPE = 'PLATE'"
+            " MATL_ID = 'M1' NORMAL = 0, 0, 1 TEMPERATURE_DEPTH = 0.5 /\n"
+            "&DEVC ID = 'T2' COMP_ID = 'R1' LOCATION = 1, 1, 1 TYPE = 'PLATE'"
+            " MATL_ID = 'M1' NORMAL = 0, 0, 1 /\n"
+        )
+        saved = tmp_path / "saved.in"
+        parse_cfast_file(source, saved).save()
+
+        content = saved.read_text()
+        assert content.count("TEMPERATURE_DEPTH = 0.5 DEPTH_UNITS = 'FRACTION'") == 2
+
+    # remove this test and the "DISTANCE" case in the parser once NIST fixes it
+    def test_target_depth_units_distance(self, tmp_path: Path):
+        """Test that DEPTH_UNITS = 'DISTANCE' is read as meters, as CFAST does."""
+        source = tmp_path / "source.in"
+        source.write_text(
+            "&HEAD VERSION = 7700, TITLE = 'Test' /\n"
+            "&MATL ID = 'M1' MATERIAL = 'M1' CONDUCTIVITY = 0.16 DENSITY = 790"
+            " SPECIFIC_HEAT = 0.9 THICKNESS = 0.016 EMISSIVITY = 0.9 /\n"
+            "&COMP ID = 'R1' DEPTH = 4 HEIGHT = 3 WIDTH = 4 ORIGIN = 0, 0, 0 /\n"
+            "&DEVC ID = 'T1' COMP_ID = 'R1' LOCATION = 1, 1, 1 TYPE = 'PLATE'"
+            " MATL_ID = 'M1' NORMAL = 0, 0, 1 TEMPERATURE_DEPTH = 0.01"
+            " DEPTH_UNITS = 'DISTANCE' /\n"
+        )
+
+        assert parse_cfast_file(source).devices[0].depth_units == "M"
+
+    def test_missing_keys_get_cfast_defaults(self, tmp_path: Path):
+        """Test that the keys missing from real files get the CFAST default values."""
+        source = tmp_path / "source.in"
+        source.write_text(
+            "&HEAD VERSION = 7700, TITLE = 'Test' /\n"
+            "&MATL ID = 'M1' CONDUCTIVITY = 0.16 DENSITY = 790 SPECIFIC_HEAT = 0.9"
+            " THICKNESS = 0.016 EMISSIVITY = 0.9 /\n"
+            "&COMP ID = 'R1' DEPTH = 4 HEIGHT = 3 WIDTH = 4 ORIGIN = 0, 0, 0 /\n"
+            "&VENT TYPE = 'WALL' ID = 'V1' COMP_IDS = 'R1', 'OUTSIDE' BOTTOM = 0"
+            " HEIGHT = 2 WIDTH = 1 FACE = 'FRONT' /\n"
+            "&FIRE ID = 'F1' COMP_ID = 'R1' FIRE_ID = 'WOOD' LOCATION = 1, 1 /\n"
+            "&CHEM ID = 'WOOD' CARBON = 1 HYDROGEN = 4 HEAT_OF_COMBUSTION = 50000"
+            " RADIATIVE_FRACTION = 0.35 /\n"
+            "&TABL ID = 'WOOD' LABELS = 'TIME', 'HRR', 'HEIGHT', 'AREA', 'CO_YIELD',"
+            " 'SOOT_YIELD', 'HCN_YIELD', 'HCL_YIELD', 'TRACE_YIELD' /\n"
+            "&TABL ID = 'WOOD' DATA = 0, 100, 0, 0.1, 0, 0, 0, 0, 0 /\n"
+        )
+        saved = tmp_path / "saved.in"
+        parse_cfast_file(source, saved).save()
+
+        content = saved.read_text()
+        for expected in (
+            "MATERIAL = 'NULL'",
+            "OFFSET = 0.0",
+            "CHLORINE = 0.0",
+            "NITROGEN = 0.0",
+            "OXYGEN = 0.0",
+        ):
+            assert expected in content
+
+    FIRE_FILE = (
+        "&HEAD VERSION = 7700, TITLE = 'Test' /\n"
+        "&COMP ID = 'R1' DEPTH = 4 HEIGHT = 3 WIDTH = 4 ORIGIN = 0, 0, 0 /\n"
+        "&FIRE ID = 'F1' COMP_ID = 'R1' FIRE_ID = 'WOOD' LOCATION = 1, 1 /\n"
+        "&CHEM ID = 'WOOD' CARBON = 1 HYDROGEN = 4 HEAT_OF_COMBUSTION = 50000"
+        " RADIATIVE_FRACTION = 0.35 /\n"
+        "&TABL ID = 'WOOD' LABELS = 'TIME', 'HRR' /\n"
+        "&TABL ID = 'WOOD' DATA = 0, 100 /\n"
+    )
+
+    @pytest.mark.parametrize("label", ["HRR ", "hrr"])
+    def test_table_unknown_label(self, tmp_path: Path, label: str):
+        """Test that a misspelled label is refused, its column would be lost."""
+        source = tmp_path / "source.in"
+        source.write_text(self.FIRE_FILE.replace("'HRR'", f"'{label}'"))
+
+        with pytest.raises(
+            ValueError, match=f"TABL 'WOOD': unknown LABELS .*'{label}'"
+        ):
+            parse_cfast_file(source)
+
+    def test_table_without_chemistry(self, tmp_path: Path):
+        """Test that a &TABL row with a misspelled ID is refused, not lost."""
+        source = tmp_path / "source.in"
+        source.write_text(self.FIRE_FILE + "&TABL ID = 'WOOD ' DATA = 60, 200 /\n")
+
+        with pytest.raises(ValueError, match="TABL 'WOOD ': no &CHEM"):
+            parse_cfast_file(source)
+
+    @pytest.mark.parametrize("block", ["CHEM", "TABL"])
+    def test_fire_without_definition(self, tmp_path: Path, block: str):
+        """Test that a fire without &CHEM or &TABL is refused, not invented."""
+        source = tmp_path / "source.in"
+        source.write_text(
+            self.FIRE_FILE.replace(f"&{block} ID = 'WOOD'", f"&{block} ID = 'PINE'")
+        )
+
+        with pytest.raises(ValueError, match=f"Fire 'F1': no &{block} .*'WOOD'"):
+            parse_cfast_file(source)
+
+    def test_text_outside_blocks(self, tmp_path: Path):
+        """Test that text between two blocks does not hide the next block."""
+        source = tmp_path / "source.in"
+        source.write_text(
+            '&HEAD VERSION = 7700, TITLE = "Bob\'s house 1/2" /\n'
+            "Room 1's door\n"
+            "&COMP ID = 'R1' ! Bob's room / office\n"
+            "  DEPTH = 4 HEIGHT = 3 WIDTH = 4 ORIGIN = 0, 0, 0 /\n"
+            "&comp ID = 'R2' /\n"
+            "\t&COMP ID = 'R3' /\n"
+            "---- Vents ----\n"
+            "&VENT TYPE = 'WALL' ID = 'V1' COMP_IDS = 'R1', 'OUTSIDE' BOTTOM = 0"
+            " HEIGHT = 2 WIDTH = 1 FACE = 'FRONT' /\n"
+        )
+
+        model = parse_cfast_file(source)
+        assert model.simulation_environment.title == "Bob's house 1/2"
+        assert len(model.compartments) == 1
+        assert len(model.wall_vents) == 1
+
+    def test_truncated_file(self, tmp_path: Path):
+        """Test that a file cut in its last block is refused, the block is not lost."""
+        source = tmp_path / "source.in"
+        source.write_text(self.FIRE_FILE + "&VENT TYPE = 'WALL' ID = 'V1'\n")
+
+        with pytest.raises(ValueError, match="Failed to parse CFAST file"):
+            parse_cfast_file(source)
+
+    def test_target_blank_material(self, tmp_path: Path):
+        """Test that MATL_ID = '' is read as the built-in material of CFAST."""
+        source = tmp_path / "source.in"
+        source.write_text(
+            "&HEAD VERSION = 7700, TITLE = 'Test' /\n"
+            "&COMP ID = 'R1' DEPTH = 4 HEIGHT = 3 WIDTH = 4 ORIGIN = 0, 0, 0 /\n"
+            "&DEVC ID = 'T1' COMP_ID = 'R1' LOCATION = 1, 1, 1 TYPE = 'PLATE'"
+            " MATL_ID = '' NORMAL = 0, 0, 1 /\n"
+        )
+
+        assert parse_cfast_file(source).devices[0].material_id == "DEFAULT"
+
+    def test_windows_1252_file(self, tmp_path: Path):
+        """Test that a file saved by a Windows editor with an accent can be read."""
+        source = tmp_path / "source.in"
+        source.write_text(
+            "&HEAD VERSION = 7700, TITLE = 'Pièce' /\n"
+            "&COMP ID = 'R1' DEPTH = 4 HEIGHT = 3 WIDTH = 4 ORIGIN = 0, 0, 0 /\n",
+            encoding="cp1252",
+        )
+
+        assert parse_cfast_file(source).simulation_environment.title == "Pièce"
+
+    def test_unknown_encoding(self, tmp_path: Path):
+        """Test that a file that is neither UTF-8 nor Windows-1252 is refused."""
+        source = tmp_path / "source.in"
+        source.write_bytes(b"&HEAD VERSION = 7700, TITLE = '\x81' /\n")
+
+        with pytest.raises(ValueError, match="Unknown encoding .* UTF-8"):
+            parse_cfast_file(source)
 
     def test_parse_cfast_file_success(self):
         """Test successful parsing using convenience function."""
@@ -1177,6 +1507,20 @@ class TestParseCFASTFile:
             assert model.compartments[0].id == "Room1"
         finally:
             os.unlink(temp_file)
+
+    def test_ceiling_leak_round_trip(self, tmp_path: Path):
+        """Test that the three LEAK_AREA_RATIO values of CFAST 8 are kept."""
+        source = tmp_path / "source.in"
+        source.write_text(
+            "&HEAD VERSION = 7700, TITLE = 'Test' /\n"
+            "&COMP ID = 'R1' DEPTH = 4 HEIGHT = 3 WIDTH = 4 ORIGIN = 0, 0, 0"
+            " LEAK_AREA_RATIO = 0, 0.001, 0.002 /\n"
+        )
+        saved = tmp_path / "saved.in"
+        parse_cfast_file(source, saved).save()
+
+        compartment = parse_cfast_file(saved).compartments[0]
+        assert compartment.leak_area_ratio == (0, 0.001, 0.002)
 
     def test_parse_cfast_file_not_found(self):
         """Test parsing non-existent file with convenience function."""
@@ -1291,15 +1635,15 @@ class TestLabelDrivenTableParsing:
         ]
 
     def test_reordered_labels(self):
-        """Reordered, partial and unknown labels are mapped by name."""
+        """Reordered and partial labels are mapped by name."""
         parser = self._parser_with_fire("x")
         parser._parse_table_block(
             {
                 "ID": "x",
-                "LABELS": ["AREA", "HRR", "UNKNOWN", "TIME", "CO_YIELD", "SOOT_YIELD"],
+                "LABELS": ["AREA", "HRR", "TIME", "CO_YIELD", "SOOT_YIELD"],
             }
         )
-        parser._parse_table_block({"ID": "x", "DATA": [0.1, 500, 7, 10, 0.01, 0.02]})
+        parser._parse_table_block({"ID": "x", "DATA": [0.1, 500, 10, 0.01, 0.02]})
         parser._finalize_fire_parsing()
 
         # Missing HEIGHT, HCN_YIELD, HCL_YIELD and TRACE_YIELD are filled with 0.0
