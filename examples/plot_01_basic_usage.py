@@ -251,8 +251,8 @@ results = model.run()
 # %%
 # Plot Some Results
 # -----------------
-# CFAST splits each room into two layers, hot smoke above clearer air. One plot is enough to
-# follow them: the white line is the bottom of the smoke, and the color is the temperature.
+# CFAST splits each room into two layers, hot smoke above clearer air. In the plot below, the
+# white line is the bottom of the smoke, and the color is the temperature.
 
 import matplotlib.pyplot as plt
 import numpy as np
