@@ -161,7 +161,7 @@ The studies catalogued in \autoref{tab:stateoffield} collectively ran over one m
 
 GitHub Copilot (with Claude 4.5) and Claude Code (Claude 4.6 to 5.6) were used to develop `PyCFAST` and to prepare this paper.
 
-For the software, they helped write parts of the code, the tests, the continuous integration and the documentation. The author made the design decisions and reviewed the AI-assisted changes, with particular attention to the source code of the package.
+For the software, they helped write parts of the code, the tests, the continuous integration and the documentation, including the example figures. Claude Code was also used to find bugs in the package, by comparing it with the CFAST source code and user's guide. The author made the design decisions, decided which reported bugs to fix, and reviewed the AI-assisted changes, with particular attention to the source code of the package.
 
 For the paper, the author first compiled the bibliography manually. Claude Code was then used to find relevant articles that had been missed, to look for errors in the literature review by comparing it with the cited studies and to suggest rewordings. The author checked each proposed correction against its source before accepting it, and selected all the references.
 
