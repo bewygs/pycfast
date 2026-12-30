@@ -1,6 +1,12 @@
+# Deploys the documentation to https://pycfast.org.
+# Each deployment replaces the whole site, stable and dev are built every time.
+
 name: Documentation
 
 on:
+  release:
+    types: [published]
+
   push:
     branches: [main]
     paths:
@@ -42,7 +48,12 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
-        
+        with:
+          # a release runs on its tag, but the dev docs are always built from main
+          ref: ${{ github.event_name == 'release' && 'main' || '' }}
+          # hatch-vcs needs the full history and tags to resolve the version
+          fetch-depth: 0
+
       - name: Install uv
         uses: astral-sh/setup-uv@v7
         with:
@@ -60,23 +71,55 @@ jobs:
         with:
           cfast-version: ${{ env.CFAST_VERSION }}
 
-
       - name: Install dependencies
         run: uv sync --extra docs
         
-      - name: Build documentation
+      - name: Build dev documentation
+        run: uv run sphinx-build -b html docs/source site/dev -j auto -W --keep-going
+
+      - name: Find the latest release
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: echo "STABLE_TAG=$(gh release view --json tagName --jq .tagName)" >> "$GITHUB_ENV"
+
+      - name: Build stable documentation
+        if: github.event_name != 'pull_request'
         run: |
-          cd docs
-          uv run sphinx-build -b html source build/html -j auto -W --keep-going
-          echo "pycfast.org" > build/html/CNAME
-          
+          git worktree add ../stable "$STABLE_TAG"
+          uv run --directory ../stable --extra docs \
+            sphinx-build -b html -t stable docs/source "$PWD/site/stable" -j auto
+
+      - name: Add the site root
+        if: github.event_name != 'pull_request'
+        run: |
+          echo "pycfast.org" > site/CNAME
+          cp docs/robots.txt site/
+
+          version="${STABLE_TAG#v}"
+          cat > site/switcher.json <<EOF
+          [
+            {"name": "$version (stable)", "version": "$version", "url": "https://pycfast.org/stable/", "preferred": true},
+            {"name": "dev", "version": "dev", "url": "https://pycfast.org/dev/"}
+          ]
+          EOF
+
+          # Redirect / and the URLs used before /stable/ existed. GitHub Pages has
+          # no server-side redirects, so each page gets a small HTML one.
+          cd site/stable
+          find . -name '*.html' -not -path './_static/*' | sed 's|^\./||' | while read -r page; do
+            mkdir -p "../$(dirname "$page")"
+            url="https://pycfast.org/stable/$page"
+            echo "<!DOCTYPE html><title>PyCFAST</title><link rel=\"canonical\" href=\"$url\"><meta http-equiv=\"refresh\" content=\"0; url=$url\">" > "../$page"
+          done
+
       - name: Upload pages artifact
         uses: actions/upload-pages-artifact@v5
         with:
-          path: docs/build/html
+          path: site
 
   deploy:
-    if: github.ref == 'refs/heads/main'
+    if: github.event_name != 'pull_request'
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
