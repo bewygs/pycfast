@@ -2,7 +2,7 @@
     display: none;
 }
 
-.sphx-glr-footer.sphx-glr-footer-example {
+.sphx-glr-download-zip {
     display: none;
 }
 
@@ -26,4 +26,25 @@ html[data-theme="dark"] {
     --pst-color-secondary: #e6e9ef;
     --pst-color-secondary-highlight: #ffffff;
     --pst-color-link-higher-contrast: #fb923c;
+
+    --pst-color-background: #1f1f1f;
+    --pst-color-on-background: #2f2f2f;
+    --pst-color-surface: #29282b;
+    --pst-color-border: #525252;
+    --pst-color-border-muted: #3b3b3b;
+}
+
+html {
+    --pst-font-weight-heading: 400;
+    --pst-font-size-h1: 2.5rem;
+    --pst-font-size-h2: 2rem;
+}
+
+div.highlight pre {
+    font-size: 0.78rem;
+}
+
+section:has(> h1) > p:has(+ div.highlight-Python) {
+    font-size: 0.85rem;
+    color: var(--pst-color-text-muted);
 }

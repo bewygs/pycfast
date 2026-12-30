@@ -73,11 +73,9 @@ examples = [
     "salib>=1.5.1",
     "scipy>=1.15.3",
     "matplotlib>=3.10.5",
-    "seaborn>=0.13.2",
     "scikit-learn>=1.7.1",
     "dask>=2025.7.0",
     "distributed>=2025.7.0",
-    "torch>=2.8.0",
 ]
 all = [
     "pycfast[docs,dev,examples]",
@@ -102,14 +100,6 @@ constraint-dependencies = [
     "numpy>=2.5.2; python_version >= '3.15'",
     "pandas>=3.0.6; python_version >= '3.15'",
 ]
-
-[tool.uv.sources]
-torch = [{ index = "pytorch-cpu" }]
-
-[[tool.uv.index]]
-name = "pytorch-cpu"
-url = "https://download.pytorch.org/whl/cpu"
-explicit = true
 
 [tool.ruff]
 line-length = 88

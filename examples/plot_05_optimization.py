@@ -1,465 +1,410 @@
 """
-====================================================
-05 Operational research with optimization algorithms
-====================================================
+=================================================
+05 Worst-Case Search with Optimization Algorithms
+=================================================
 
-This example demonstrates how to use optimization algorithms to find the best
-parameter values for CFAST fire simulations.
+Find the window dimensions (width and height) that heat a steel beam the most during a room
+fire. A small window starves the fire of oxygen and a large one lets the heat out, so the worst
+case lies in between. We will use an optimization algorithm to find it, with
+:func:`scipy.optimize.minimize`.
 
-We'll use SciPy's optimization algorithms to efficiently explore the parameter space
-and find optimal fire model configurations.
+Requires: pycfast, SciPy, matplotlib
 """
 
-# %%
-# Step 1: Import Required Libraries
-# ---------------------------------
-# We'll import:
-#
-# - **NumPy**: For generating parameter ranges and arrays
-# - **Pandas**: For organizing and analyzing simulation results
-# - **Matplotlib**: For visualizing the generated data
-# - **SciPy**: For optimization algorithms (see :func:`~scipy.optimize.minimize`)
-# - **Scikit-learn**: For parameter scaling and preprocessing (see :class:`~sklearn.preprocessing.MinMaxScaler`)
-# - **PyCFAST**: For parsing and running CFAST models (see :func:`~pycfast.parsers.parse_cfast_file` and :meth:`~pycfast.CFASTModel.run`)
+import tempfile
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
+import matplotlib.patheffects as pe
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
-from scipy import optimize
-from sklearn.preprocessing import MinMaxScaler
+from scipy.optimize import minimize
 
 from pycfast.parsers import parse_cfast_file
 
 # %%
-# Step 2: Load Base Model
-# -----------------------
-# We start with an existing CFAST model that will serve as our optimization
-# baseline. This model contains all simulation settings and components.
+# Load the Model
+# --------------
+# The model is a room of 4 m x 6 m x 3 m with a single window. A wood fire grows up to 3 MW, and an
+# unprotected steel plate below the ceiling stands for the beam. This Smokeview image shows
+# the gas temperature after 10 minutes, with hot gas leaving through the top of the window.
 #
-# For this example, we use :func:`~pycfast.parsers.parse_cfast_file` to load the
-# `SP_AST_Diesel_1p1.in <https://github.com/firemodels/cfast/blob/master/Validation/SP_AST/SP_AST_Diesel_1p1.in>`_
-# model which is fast to compute, making it suitable for optimization studies.
+# .. image:: /_static/images/smokeview-window-room.png
+#    :alt: The room in Smokeview, with the fire, the window and the beam
+#    :width: 800px
 
-model = parse_cfast_file("data/SP_AST_Diesel_1p1.in", "optimization.in")
-
-# %%
-# The parsed model is displayed below.
-
+model = parse_cfast_file("data/window_room.in")
 model.summary()
 
 # %%
-# Step 3: Define the Optimization Problem
-# ---------------------------------------
-# We specify:
-#
-# 1. **Parameters to optimize**: Which model inputs to vary
-# 2. **Parameter bounds**: Realistic ranges for each parameter
-# 3. **Starting point**: Initial guess for the optimization
-# 4. **Objective**: What to maximize/minimize (here: maximize TRGSURT_2 temperature)
-#
-# **Parameters chosen:**
-#
-# - **Soot yield**: Amount of soot produced by combustion (affects visibility and radiation)
-# - **Radiative fraction**: Portion of fire energy released as radiation (affects heat transfer)
-#
-# We keep the problem simple with 2 parameters for demonstration, but you can
-# optimize as many parameters as needed.
+# Check the Extreme Windows
+# -------------------------
+# During a fire, nobody knows how much of the glazing will break. We assume that the
+# opening can be 0.3 m to 3.5 m wide and 0.4 m to 2.0 m high. A natural first check is
+# to run the smallest and the largest one, and to compare the steel with 550 °C, a usual
+# critical temperature for structural steel. Eurocode 3 gives about this value for a
+# member that uses 60% of its strength [1]_.
 
-bounds = {
-    "soot_yield": [0.01, 0.12],
-    "radiative_fraction": [0.20, 0.45],
+
+def run_window(width, height):
+    """Run CFAST with the given window size (m) and return the results."""
+    window_model = model.update_wall_vent_params(
+        vent="Window", width=width, height=height
+    )
+    with tempfile.TemporaryDirectory() as run_dir:
+        return window_model.run(file_name=str(Path(run_dir) / "window.in"))
+
+
+def peak_steel_temperature(width, height):
+    """Return the highest temperature of the beam (°C)."""
+    return run_window(width, height)["devices"]["TRGSURT_1"].max()
+
+
+WIDTHS = (0.3, 3.5)  # m
+HEIGHTS = (0.4, 2.0)  # m
+CRITICAL_TEMPERATURE = 550  # °C
+
+print(f"Smallest window: {peak_steel_temperature(WIDTHS[0], HEIGHTS[0]):.0f} °C")
+print(f"Largest window: {peak_steel_temperature(WIDTHS[1], HEIGHTS[1]):.0f} °C")
+
+# %%
+# Both temperatures are far below 550 °C. If the steel temperature simply rose or fell
+# with the size of the window, every other window would give a result between these two,
+# and the beam would be safe. The rest of this example shows that this
+# intuition is wrong.
+
+# %%
+# Search for the Worst Window
+# ---------------------------
+# The Nelder-Mead algorithm [2]_ only compares the results of the simulations. It does not
+# need their derivatives, which CFAST does not give. SciPy looks for a minimum, so the
+# objective is the opposite of the temperature. The search can stop on a local maximum,
+# so we start it from three different window dimensions and check that the results agree.
+
+STARTS = {"A": (0.5, 0.6), "B": (1.5, 0.6), "C": (3.3, 1.9)}  # width, height (m)
+
+
+def search_worst_window(start):
+    """Return every window tried by the optimizer, with its steel temperature."""
+    history = []
+
+    def objective(window_size):
+        temperature = peak_steel_temperature(*window_size)
+        history.append((*window_size, temperature))
+        return -temperature
+
+    minimize(
+        objective,
+        start,
+        method="Nelder-Mead",
+        bounds=[WIDTHS, HEIGHTS],
+        options={"xatol": 0.05, "fatol": 2},  # stop below 5 cm and 2 °C
+    )
+    return pd.DataFrame(history, columns=["width", "height", "temperature"])
+
+
+with ThreadPoolExecutor(max_workers=4) as pool:
+    histories = list(pool.map(search_worst_window, STARTS.values()))
+
+searches = dict(zip(STARTS, histories, strict=True))
+
+# %%
+
+worst_windows = pd.DataFrame(
+    [history.loc[history["temperature"].idxmax()] for history in histories],
+    index=list(STARTS),
+)
+worst_windows["simulations"] = [len(history) for history in histories]
+worst_windows.round(2)
+
+# %%
+# The three searches agree on the highest temperature, about 720 °C, but they reach it
+# with windows of very different dimensions. Search A ends on a narrow and tall window
+# (0.75 m x 2.0 m), search B on a medium one (1.8 m x 1.1 m), and search C on a wide and
+# low one (3.2 m x 0.76 m). Together, they took about 100 simulations.
+
+# %%
+# Map the Whole Domain
+# --------------------
+# To understand why three different windows give the same temperature, we run a full
+# grid of 625 windows. This is only affordable because there are two parameters. The
+# sizes are evenly spaced on a log scale, which means that each width is about 11% larger
+# than the previous one, and each height about 7%. This puts more points on the small
+# windows, where the temperature changes faster.
+
+W, H = np.meshgrid(np.geomspace(*WIDTHS, 25), np.geomspace(*HEIGHTS, 25))
+
+with ThreadPoolExecutor(max_workers=4) as pool:
+    grid_temperatures = list(pool.map(peak_steel_temperature, W.ravel(), H.ravel()))
+
+T = np.reshape(grid_temperatures, W.shape)
+
+outline = [pe.withStroke(linewidth=4, foreground="black")]
+
+fig = plt.figure(figsize=(9, 7.5), layout="constrained")
+ax = fig.add_subplot(projection="3d", computed_zorder=False)
+ax.plot_surface(
+    W,
+    H,
+    T,
+    rstride=1,
+    cstride=1,
+    cmap="inferno",
+    vmin=0,
+    vmax=750,
+    edgecolor=(1, 1, 1, 0.25),
+    linewidth=0.4,
+)
+for name, history in searches.items():
+    best_so_far = history[history["temperature"] == history["temperature"].cummax()]
+    path = best_so_far[["width", "height", "temperature"]].to_numpy().T
+    ax.plot(*path, color="white", marker="o", markersize=4, path_effects=outline)
+    ax.text(
+        *path[:, 0] + [0, 0, 45],
+        name,
+        color="white",
+        weight="bold",
+        ha="center",
+        path_effects=outline,
+    )
+ax.plot(
+    worst_windows["width"],
+    worst_windows["height"],
+    worst_windows["temperature"],
+    linestyle="none",
+    marker="*",
+    markersize=20,
+    color="white",
+    markeredgecolor="black",
+    label="Worst window of each search",
+)
+ax.set(
+    zlim=(0, 750),
+    xlabel="Window width (m)",
+    ylabel="Window height (m)",
+    title="Optimization paths on the peak steel temperature",
+)
+ax.set_zlabel("Peak steel temperature (°C)", labelpad=8)
+ax.set_box_aspect((1.2, 1.2, 0.8), zoom=0.92)
+ax.view_init(elev=32, azim=-60)
+ax.legend(loc="upper left")
+
+plt.show()
+
+# %%
+# The two horizontal axes are the dimensions of the window, and the vertical one is the
+# highest temperature of the steel. Each node of the mesh is one simulation, and the
+# white lines follow each search from its starting point to its answer.
+#
+# The surface does not have a single summit. It has a ridge, where many windows of
+# different dimensions heat the steel almost as much. Each search climbs to a different
+# point of this ridge, which explains the three different answers.
+
+# %%
+# Compare with a Hand Calculation
+# -------------------------------
+# All the windows of the ridge have something in common. They let in just enough air for
+# the whole fire to burn inside the room. This can be estimated by hand in three steps,
+# for an opening of width :math:`W` and height :math:`H` in meters.
+# The hand calculation is simpler than CFAST. It assumes that hot gas fills the whole room,
+# while CFAST splits the room into two layers [3]_.
+#
+# **Air entering the room:** the hot gas leaves through the top of the window, while cold air
+# enters through the bottom. The two flows are separated by a neutral level. Below it, the
+# cold air outside is heavier than the hot gas inside, and the difference in weight pushes
+# the air in. At a distance :math:`z` below the neutral level, Bernoulli's equation gives
+# the speed of the air:
+#
+# .. math::
+#
+#    v(z) = \sqrt{2 g z \, \frac{\rho_0 - \rho_g}{\rho_0}}
+#
+# where :math:`\rho_0` is the density of the cold air and :math:`\rho_g` the density of the
+# hot gas. We add up this speed over the height :math:`h_{in}` where the air enters. The
+# coefficient :math:`C_d \approx 0.7` accounts for the flow that narrows at the edges:
+#
+# .. math::
+#
+#    \dot{m}_{air} = C_d \, \rho_0 W \int_0^{h_{in}} v(z) \, dz
+#    = \frac{2}{3} \, C_d \, \rho_0 W
+#    \sqrt{2 g \, \frac{\rho_0 - \rho_g}{\rho_0}} \; h_{in}^{3/2}
+#
+# As much gas leaves the room as air enters it, which puts the neutral level at about 40%
+# of the height of the window. With :math:`h_{in} \approx 0.4 H` and :math:`\rho_0 = 1.2`
+# kg/m³, the formula becomes:
+#
+# .. math::
+#
+#    \dot{m}_{air} \approx 0.5 \, W H^{3/2} \quad \text{(kg/s)}
+#
+# The factor 0.5 hardly depends on the temperature of the gas, and is known since the work
+# of Kawagoe in the 1950s [4]_ [5]_.
+#
+# **Heat released by this air:** most fuels release about 13.1 MJ for each kilogram of
+# oxygen that they consume [6]_. Oxygen is 23% of the mass of air, so one kilogram of
+# air releases about :math:`13.1 \times 0.23 = 3` MJ.
+#
+# **Largest fire inside the room:** we multiply the two results, with 3 MJ = 3000 kJ, to
+# get the heat release rate in kW:
+#
+# .. math::
+#
+#    \dot{Q}_{max} \approx 0.5 \times 3000 \, W H^{3/2} = 1500 \, W H^{3/2}
+#
+# The product :math:`W H^{3/2}` is called the ventilation factor. Our 3 MW fire needs
+# 3000 / 1500 = 2 m\ :sup:`5/2`. The dashed line below shows all the windows with this value.
+# The arrows go from the start of each search to its answer.
+
+fire_curve = model.fires[0].to_dataframe()
+critical_factor = fire_curve["HRR"].max() / 1500
+
+fig, ax = plt.subplots(figsize=(9, 6.5), layout="constrained")
+
+filled = ax.contourf(W, H, T, levels=range(0, 751, 50), cmap="inferno")
+fig.colorbar(filled, ax=ax, label="Peak steel temperature (°C)")
+
+limit = ax.contour(
+    W, H, T, levels=[CRITICAL_TEMPERATURE], colors="white", linewidths=1.5
+)
+ax.clabel(limit, fmt="%d °C")
+
+theory_heights = np.linspace(*HEIGHTS, 100)
+ax.plot(
+    critical_factor / theory_heights**1.5,
+    theory_heights,
+    color="black",
+    linestyle="--",
+    linewidth=2,
+    label="Hand calculation",
+)
+for name, history in searches.items():
+    ax.plot(
+        history["width"][0],
+        history["height"][0],
+        marker="o",
+        markersize=18,
+        color="white",
+        markeredgecolor="black",
+    )
+    ax.text(history["width"][0], history["height"][0], name, ha="center", va="center")
+    ax.annotate(
+        "",
+        worst_windows.loc[name, ["width", "height"]],
+        xytext=history.loc[0, ["width", "height"]],
+        arrowprops={"arrowstyle": "->", "color": "white", "shrinkA": 10, "shrinkB": 8},
+    )
+ax.plot(
+    worst_windows["width"],
+    worst_windows["height"],
+    linestyle="none",
+    marker="*",
+    markersize=20,
+    color="white",
+    markeredgecolor="black",
+    clip_on=False,
+    zorder=3,
+    label="Worst window of each search",
+)
+ax.set(
+    xlim=WIDTHS,
+    ylim=HEIGHTS,
+    xlabel="Window width (m)",
+    ylabel="Window height (m)",
+    title="Peak steel temperature for each window size",
+)
+ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.1), ncols=2)
+
+plt.show()
+
+# %%
+# The steel exceeds 550 °C for all the windows between the two white lines, and the ridge
+# follows the hand calculation. The three searches found windows of different
+# dimensions, but with almost the same ventilation factor, slightly above the value of 2
+# given by the formula.
+
+worst_factors = worst_windows["width"] * worst_windows["height"] ** 1.5
+
+print(f"Ventilation factor from the formula: {critical_factor:.2f} m^5/2")
+for name, factor in worst_factors.items():
+    print(f"Ventilation factor from search {name}: {factor:.2f} m^5/2")
+
+# %%
+# Understand the Worst Case
+# -------------------------
+# We compare a small window, the worst one and the largest one.
+
+cases = {
+    "Small window": (1.0, 0.6),
+    "Largest window": (WIDTHS[1], HEIGHTS[1]),
+    "Worst window": tuple(worst_windows.loc["B", ["width", "height"]]),
 }
 
+fig, ax = plt.subplots(figsize=(9, 5), layout="constrained")
+
+for (name, (width, height)), color in zip(
+    cases.items(), ["#4C82B0", "#2F6695", "#0B3354"], strict=True
+):
+    results = run_window(width, height)
+    time = results["devices"]["Time"] / 60
+    temperature = results["devices"]["TRGSURT_1"]
+    reached_power = results["compartments"]["HRR_1"].max() / 1e6
+
+    ax.plot(time, temperature, color=color, linewidth=2.5)
+    ax.annotate(
+        f"{name}, {width:.1f} m x {height:.1f} m\nfire reaches {reached_power:.1f} MW",
+        (time.iloc[-1], temperature.iloc[-1]),
+        xytext=(8, 0),
+        textcoords="offset points",
+        va="center",
+        annotation_clip=False,
+    )
+
+ax.axhline(CRITICAL_TEMPERATURE, color="black", linewidth=1, linestyle="--")
+ax.text(
+    0.2, CRITICAL_TEMPERATURE + 10, f"Critical temperature, {CRITICAL_TEMPERATURE} °C"
+)
+ax.set(
+    xlabel="Time (min)",
+    ylabel="Steel temperature (°C)",
+    title="The same 3 MW fire with three windows",
+    xlim=(0, time.iloc[-1]),
+    ylim=(0, 750),
+)
+ax.grid(alpha=0.3)
+
+plt.show()
+
 # %%
-# Initial guess (starting point) for optimization.
-x0 = {"soot_yield": 0.05, "radiative_fraction": 0.35}
-
-param_names = list(bounds.keys())
-
-print("Optimization problem defined:")
-for name, bound in bounds.items():
-    print(f"{name}: [{bound[0]}, {bound[1]}]")
-
-# %%
-# Step 4: Format Bounds for SciPy
-# -------------------------------
-# We scale and prepare bounds in the format required by SciPy optimization functions.
-
-bounds_array = np.array(list(bounds.values()))
-
-# %%
-# Create scaler that will map from original bounds to [0,1] for each parameter
-scaler = MinMaxScaler(feature_range=(0, 1))
-
-scaler.fit(bounds_array.T)
-
-scaled_bounds = [(0.0, 1.0) for _ in range(len(bounds))]
-print(f"Scaled bounds: {scaled_bounds}")
-
-x0_array = np.array(list(x0.values())).reshape(1, -1)
-scaled_x0 = scaler.transform(x0_array).flatten()
-print(f"Original x0: {list(x0.values())}")
-print(f"Scaled x0: {scaled_x0}")
-
-# %%
-# Step 5: Define Objective Function
-# ---------------------------------
-# The objective function is the heart of optimization. It:
+# With the small window, the fire runs out of oxygen and stays below 1 MW. With the
+# largest one, it reaches 3 MW, but much of the heat leaves through the opening. The
+# worst window is the smallest one that still lets the whole fire burn inside the room. It
+# brings just enough oxygen to feed the fire, and lets out as little heat as possible.
 #
-# - **Receives scaled parameters** from the optimizer
-# - **Converts back to physical units** using the scaler
-# - **Runs the simulation** with :meth:`~pycfast.CFASTModel.run`
-# - **Returns the negative temperature** (since SciPy minimizes, but our goal is to maximize temperature)
-
-optimization_path = []  # Track the actual optimization path
-
-
-def objective_function(x):
-    x = np.array([x])
-    x = scaler.inverse_transform(x.reshape(1, -1))
-    x = x.transpose()
-    x = [x[0][0], x[1][0]]
-    soot_yield = x[0]
-    radiative_fraction = x[1]
-
-    data_table = model.fires[0].to_dataframe().assign(SOOT_YIELD=soot_yield)
-
-    temp_model = model.update_fire_params(
-        fire="n-Decane Test 1_Fire",
-        data_table=data_table,
-        radiative_fraction=radiative_fraction,
-    )
-
-    results = temp_model.run()
-
-    max_trgsurt_2 = results["devices"]["TRGSURT_2"].max()
-    print(
-        f"Computing point: SY={soot_yield:.4f}, RF={radiative_fraction:.4f}, "
-        f"Temp={max_trgsurt_2:.2f}"
-    )
-
-    optimization_path.append((soot_yield, radiative_fraction, max_trgsurt_2))
-
-    return -max_trgsurt_2
-
+# The two extreme windows of the first check missed this case by more than 300 °C. The
+# same method can search for other worst cases, such as the position of a fire. Only the
+# function that updates the model has to change.
 
 # %%
-# Step 6: Generate Complete Function Map
-# --------------------------------------
-# Before optimization, we evaluate the objective function on a grid to visualize
-# the landscape and validate optimizer results. This helps us understand if the
-# function is smooth or has local minima. In practice, this step can be skipped
-# for high-dimensional problems because of the curse of dimensionality,
-# but for 2D or 3D problems it provides valuable insights.
-
-# %%
-grid_resolution = 10
-
-soot_yield_grid = np.linspace(
-    bounds["soot_yield"][0], bounds["soot_yield"][1], grid_resolution
-)
-radiative_fraction_grid = np.linspace(
-    bounds["radiative_fraction"][0], bounds["radiative_fraction"][1], grid_resolution
-)
-
-function_map = {}
-temperature_grid = np.zeros((grid_resolution, grid_resolution))
-
-total_evaluations = grid_resolution * grid_resolution
-evaluation_count = 0
-
-for i, soot_yield in enumerate(soot_yield_grid):
-    for j, radiative_fraction in enumerate(radiative_fraction_grid):
-        evaluation_count += 1
-
-        if evaluation_count % 25 == 0 or evaluation_count == total_evaluations:
-            print(
-                f"Progress: {evaluation_count}/{total_evaluations} ({100 * evaluation_count / total_evaluations:.1f}%)"
-            )
-
-        data_table = model.fires[0].to_dataframe().assign(SOOT_YIELD=soot_yield)
-
-        temp_model = model.update_fire_params(
-            fire="n-Decane Test 1_Fire",
-            data_table=data_table,
-            radiative_fraction=radiative_fraction,
-        )
-
-        results = temp_model.run()
-
-        max_trgsurt_2 = results["devices"]["TRGSURT_2"].max()
-
-        function_map[(soot_yield, radiative_fraction)] = max_trgsurt_2
-        temperature_grid[i, j] = max_trgsurt_2
-
-SY_grid, RF_grid = np.meshgrid(soot_yield_grid, radiative_fraction_grid)
-
-grid_df = pd.DataFrame(
-    [(k[0], k[1], v) for k, v in function_map.items()],
-    columns=["soot_yield", "radiative_fraction", "max_trgsurt_2"],
-)
-
-# %%
-# Statistics about the function map and default model performance for later comparison
-default_max_temp = model.run()["devices"]["TRGSURT_2"].max()
-
-print(f"Minimum temperature: {grid_df['max_trgsurt_2'].min():.2f} °C")
-print(f"Maximum temperature: {grid_df['max_trgsurt_2'].max():.2f} °C")
-print(f"Mean temperature: {grid_df['max_trgsurt_2'].mean():.2f} °C")
-print(f"Default model temperature: {default_max_temp:.2f} °C")
-
-# %%
-# Step 7: Run Optimization Algorithm
-# ----------------------------------
-# Now we execute the Nelder-Mead optimization algorithm. This method requires
-# no gradients, uses a simplex to converge toward the optimum, and respects
-# parameter constraints during the search.
-
-result = optimize.minimize(
-    objective_function, x0=scaled_x0, method="Nelder-Mead", bounds=scaled_bounds
-)
-
-# %%
-# Maximum temperature found by optimization (negate since we minimized the negative)
-max_temp_found = -result.fun
-print(f"{max_temp_found:.2f} °C")
-
-# %%
-# Optimized parameters in original units
-optimized_params = dict(zip(param_names, result.x, strict=False))
-print("Optimized parameters:")
-for pname, pval in optimized_params.items():
-    idx = list(param_names).index(pname)
-    arr = np.zeros((1, len(param_names)))
-    arr[0, idx] = pval
-    unscaled_val = scaler.inverse_transform(arr)[0][idx]
-    print(f"{pname}: {unscaled_val:.2f}")
-
-# %%
-# Step 8: Visualize Results
-# -------------------------
-# We visualize the complete function map with the optimization path overlaid to see
-# how the optimizer navigated the landscape.
-
-fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(16, 6))
-
-contour = ax1.contourf(
-    SY_grid, RF_grid, temperature_grid.T, levels=20, cmap="viridis", alpha=0.8
-)
-contour_lines = ax1.contour(
-    SY_grid,
-    RF_grid,
-    temperature_grid.T,
-    levels=10,
-    colors="white",
-    alpha=0.6,
-    linewidths=0.5,
-)
-ax1.clabel(contour_lines, inline=True, fontsize=8, fmt="%.1f")
-
-if optimization_path:
-    path_soot = [point[0] for point in optimization_path]
-    path_rf = [point[1] for point in optimization_path]
-
-    ax1.plot(
-        path_soot, path_rf, "r-", linewidth=3, alpha=0.9, label="Optimization Path"
-    )
-    ax1.plot(path_soot, path_rf, "ro", markersize=5, alpha=0.9)
-
-    ax1.plot(path_soot[0], path_rf[0], "go", markersize=12, label="Start Point")
-    ax1.plot(path_soot[-1], path_rf[-1], "rs", markersize=12, label="Final Point")
-
-ax1.set_xlabel("Soot Yield")
-ax1.set_ylabel("Radiative Fraction")
-ax1.set_title("Complete Objective Function Map with Optimization Path")
-ax1.legend()
-ax1.grid(True, alpha=0.3)
-plt.colorbar(contour, ax=ax1, label="Max TRGSURT_2 (°C)")
-
-ax2 = fig.add_subplot(122, projection="3d")
-surface = ax2.plot_surface(
-    SY_grid, RF_grid, temperature_grid.T, cmap="viridis", alpha=0.7
-)
-
-if optimization_path:
-    path_temps = [point[2] for point in optimization_path]
-    ax2.plot(
-        path_soot, path_rf, path_temps, "r-", linewidth=4, label="Optimization Path"
-    )
-    ax2.scatter(path_soot, path_rf, path_temps, c="red", s=50)
-    ax2.scatter(
-        [path_soot[0]], [path_rf[0]], [path_temps[0]], c="green", s=150, label="Start"
-    )
-    ax2.scatter(
-        [path_soot[-1]],
-        [path_rf[-1]],
-        [path_temps[-1]],
-        c="red",
-        s=150,
-        marker="s",
-        label="Final",
-    )
-
-ax2.set_xlabel("Soot Yield")
-ax2.set_ylabel("Radiative Fraction")
-ax2.set_zlabel("Max TRGSURT_2 (°C)")
-ax2.set_title("3D Objective Function Surface")
-
-plt.tight_layout()
-plt.show()
-
-# %%
-# Step 9: Analyze Optimization Performance
-# ----------------------------------------
-# We compare the optimization results to the complete function map to understand
-# how well the optimizer performed, how close it got to the global optimum, and
-# how much improvement was achieved over the default model.
-
-max_idx = np.unravel_index(np.argmax(temperature_grid), temperature_grid.shape)
-global_opt_soot = soot_yield_grid[max_idx[0]]
-global_opt_rf = radiative_fraction_grid[max_idx[1]]
-global_opt_temp = temperature_grid[max_idx]
-
-final_temp = optimization_path[-1][2]
-path_temps = [point[2] for point in optimization_path]
-
-dist_to_optimum = np.sqrt(
-    (path_soot[-1] - global_opt_soot) ** 2 + (path_rf[-1] - global_opt_rf) ** 2
-)
-
-print("Function Map Statistics:")
-print(
-    f"Grid resolution: {grid_resolution}x{grid_resolution}"
-    f" = {grid_resolution**2} points"
-)
-print(
-    f"Temperature range: {grid_df['max_trgsurt_2'].min():.2f}"
-    f" - {grid_df['max_trgsurt_2'].max():.2f} °C"
-)
-print(f"Temperature std dev: {grid_df['max_trgsurt_2'].std():.2f} °C")
-print("\nGlobal Optimum (from complete map):")
-print(f"Soot Yield: {global_opt_soot:.4f}")
-print(f"Radiative Fraction: {global_opt_rf:.4f}")
-print(f"Max Temperature: {global_opt_temp:.2f} °C")
-print("\nOptimization Results:")
-print(
-    f"Start point: SY={path_soot[0]:.4f}, RF={path_rf[0]:.4f}, "
-    f"Temp={path_temps[0]:.2f} °C"
-)
-print(
-    f"Final point: SY={path_soot[-1]:.4f}, RF={path_rf[-1]:.4f}, "
-    f"Temp={path_temps[-1]:.2f} °C"
-)
-print(f"Function evaluations: {len(optimization_path)}")
-print(f"Temperature improvement: {path_temps[-1] - path_temps[0]:.2f} °C")
-print(f"Distance from global optimum: {dist_to_optimum:.4f}")
-
-improvement_achieved = path_temps[-1] - default_max_temp
-max_possible_improvement = global_opt_temp - default_max_temp
-efficiency = (
-    (improvement_achieved / max_possible_improvement) * 100
-    if max_possible_improvement > 0
-    else 0
-)
-print(f"Optimization efficiency: {efficiency:.1f}% of maximum possible improvement")
-
-# %%
-# Additional visualizations to analyze optimization performance in detail
-fig, ((ax1, ax2), (ax3, ax4)) = plt.subplots(2, 2, figsize=(15, 10))
-
-iterations = range(1, len(optimization_path) + 1)
-path_soot = [point[0] for point in optimization_path]
-path_rf = [point[1] for point in optimization_path]
-path_temps = [point[2] for point in optimization_path]
-
-ax1.plot(
-    iterations, path_temps, "b-o", linewidth=2, markersize=4, label="Optimization Path"
-)
-ax1.axhline(
-    y=default_max_temp,
-    color="r",
-    linestyle="--",
-    alpha=0.7,
-    label=f"Default Model ({default_max_temp:.2f} °C)",
-)
-ax1.axhline(
-    y=global_opt_temp,
-    color="g",
-    linestyle="--",
-    alpha=0.7,
-    label=f"Global Optimum ({global_opt_temp:.2f} °C)",
-)
-ax1.set_xlabel("Iteration")
-ax1.set_ylabel("Max TRGSURT_2 (°C)")
-ax1.set_title("Convergence History")
-ax1.grid(True, alpha=0.3)
-ax1.legend()
-
-ax2.plot(iterations, path_soot, "g-o", linewidth=2, markersize=4, label="Soot Yield")
-ax2.plot(
-    iterations, path_rf, "m-s", linewidth=2, markersize=4, label="Radiative Fraction"
-)
-ax2.axhline(
-    y=global_opt_soot, color="g", linestyle=":", alpha=0.7, label="Global Opt SY"
-)
-ax2.axhline(y=global_opt_rf, color="m", linestyle=":", alpha=0.7, label="Global Opt RF")
-ax2.set_xlabel("Iteration")
-ax2.set_ylabel("Parameter Value")
-ax2.set_title("Parameter Evolution")
-ax2.grid(True, alpha=0.3)
-ax2.legend()
-
-distances = [
-    np.sqrt((sy - global_opt_soot) ** 2 + (rf - global_opt_rf) ** 2)
-    for sy, rf in zip(path_soot, path_rf, strict=False)
-]
-ax3.plot(iterations, distances, "r-o", linewidth=2, markersize=4)
-ax3.set_xlabel("Iteration")
-ax3.set_ylabel("Distance from Global Optimum")
-ax3.set_title("Convergence to Global Optimum")
-ax3.grid(True, alpha=0.3)
-ax3.set_yscale("log")
-
-improvements = [temp - default_max_temp for temp in path_temps]
-max_improvement = global_opt_temp - default_max_temp
-efficiency = [
-    (imp / max_improvement) * 100 if max_improvement > 0 else 0 for imp in improvements
-]
-
-ax4.plot(iterations, efficiency, "purple", linewidth=2, marker="o", markersize=4)
-ax4.axhline(
-    y=100, color="g", linestyle="--", alpha=0.7, label="100% Efficiency (Global Opt)"
-)
-ax4.set_xlabel("Iteration")
-ax4.set_ylabel("Optimization Efficiency (%)")
-ax4.set_title("Optimization Efficiency Over Time")
-ax4.grid(True, alpha=0.3)
-ax4.legend()
-ax4.set_ylim(0, max(105, max(efficiency) * 1.1))
-
-plt.tight_layout()
-plt.show()
-
-print(f"Initial efficiency: {efficiency[0]:.1f}%")
-print(f"Final efficiency: {efficiency[-1]:.1f}%")
-print(f"Best efficiency achieved: {max(efficiency):.1f}%")
-print(f"Final distance from global optimum: {distances[-1]:.4f}")
-
-# %%
-# Cleanup
-# -------
-
-import glob
-import os
-
-files_to_remove = glob.glob("optimization*")
-
-for file in files_to_remove:
-    if os.path.exists(file):
-        os.remove(file)
-        print(f"Removed {file}")
-
-if files_to_remove:
-    print("Cleanup completed!")
-else:
-    print("No files to clean up.")
+# References
+# ----------
+# .. [1] EN 1993-1-2, "Eurocode 3: Design of Steel Structures - Part 1-2: General Rules -
+#    Structural Fire Design," CEN (2005), clause 4.2.4.
+#
+# .. [2] J. A. Nelder, R. Mead, "A Simplex Method for Function Minimization," The Computer
+#    Journal 7 (1965) 308-313, https://doi.org/10.1093/comjnl/7.4.308
+#
+# .. [3] R. D. Peacock, K. B. McGrattan, G. P. Forney, P. A. Reneke, "CFAST - Consolidated Fire
+#    and Smoke Transport (Version 7), Volume 1: Technical Reference Guide," NIST Technical Note
+#    1889v1 (2015), https://doi.org/10.6028/NIST.TN.1889v1
+#
+# .. [4] K. Kawagoe, "Fire Behaviour in Rooms," Report No. 27, Building Research Institute,
+#    Tokyo (1958). Reviewed by P. Thomas,
+#    https://journals.sagepub.com/doi/10.1177/1042391504039408
+#
+# .. [5] J. A. Rockett, "Fire Induced Gas Flow in an Enclosure," Combustion Science and
+#    Technology 12 (1976) 165-175, https://doi.org/10.1080/00102207608946717
+#
+# .. [6] C. Huggett, "Estimation of Rate of Heat Release by Means of Oxygen Consumption
+#    Measurements," Fire and Materials 4 (1980) 61-65,
+#    https://doi.org/10.1002/fam.810040202

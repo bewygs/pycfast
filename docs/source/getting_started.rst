@@ -32,7 +32,7 @@ You will obtain a ``my_simulation.in`` file saved in your working directory, whi
 Complete Example
 ^^^^^^^^^^^^^^^^
 
-A more complete model with two :class:`~pycfast.Compartment` connected by a :class:`~pycfast.WallVent` and a :class:`~pycfast.Fire` in the first room. A second :class:`~pycfast.WallVent` opens to the outside, and a :class:`~pycfast.Material` defines the room surfaces. Components reference each other with an ID to be able to connect them together.
+To create a more complete model, we use two :class:`~pycfast.Compartment` connected by a :class:`~pycfast.WallVent` and a :class:`~pycfast.Fire` in the first room. A second :class:`~pycfast.WallVent` opens to the outside, and a :class:`~pycfast.Material` defines the room surfaces. Components reference each other with an ID to be able to connect them together.
 
 First import the necessary classes to define the components of the model:
 

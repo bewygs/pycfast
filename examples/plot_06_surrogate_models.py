@@ -3,504 +3,232 @@
 06 Surrogate Models with Machine Learning
 =========================================
 
+A fire starts in a warehouse, and the heat detectors ring one after another. How can we
+identify the location of the fire? We compare the alarms with 100,000 possible fires. CFAST would need hours for this, but
+a machine learning model trained in advance answers in about a second.
 
-This example demonstrates how to build machine-learning surrogate models to
-predict CFAST outputs instantly instead of running full simulations.
-
-
-We predict the maximum Target Surface Temperature (TRGSURT) reached during
-a CFAST simulation of a target :class:`~pycfast.Device`, using various fire
-parameters (heat of combustion, radiative fraction, soot yield and target z position)
-as inputs. Several machine learning models will be evaluated including linear
-regression, polynomial regression, gradient boosting, random forest, and a simple
-neural network.
+Requires: pycfast, scikit-learn, matplotlib
 """
 
-# %%
-# Step 1: Import Required Libraries
-# ---------------------------------
+import tempfile
+import time
+from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
-import seaborn as sns
-import torch
-import torch.nn as nn
-import torch.optim as optim
-from sklearn.ensemble import GradientBoostingRegressor, RandomForestRegressor
+import pandas as pd
+from sklearn.compose import TransformedTargetRegressor
+from sklearn.ensemble import RandomForestRegressor
+from sklearn.gaussian_process import GaussianProcessRegressor
+from sklearn.gaussian_process.kernels import Matern
 from sklearn.linear_model import LinearRegression
-from sklearn.metrics import mean_squared_error, r2_score
-from sklearn.model_selection import train_test_split
-from sklearn.pipeline import Pipeline
+from sklearn.metrics import root_mean_squared_error
+from sklearn.model_selection import cross_val_score, train_test_split
+from sklearn.neural_network import MLPRegressor
+from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import PolynomialFeatures, StandardScaler
-from torch.utils.data import DataLoader, TensorDataset
 
-from pycfast.datasets import load_sp_ast_diesel_1p1
+from pycfast.datasets import load_warehouse_alarms
 from pycfast.parsers import parse_cfast_file
 
-plt.style.use("seaborn-v0_8-whitegrid")
+# %%
+# Load the Simulations
+# --------------------
+# The warehouse is 30 m x 20 m x 6 m, with four heat detectors below the roof.
+# We have already run 1024 CFAST simulations of this building from
+# :ref:`warehouse.in <input-warehouse>`. The dataset comes with PyCFAST, and
+# :func:`~pycfast.datasets.load_warehouse_alarms` returns it as a DataFrame. Each simulation has a different fire position, growth time and radiative fraction,
+# and gives the time when each detector rings. The growth time is the time to reach 1
+# MW.
+
+simulations = load_warehouse_alarms()
+simulations.head()
 
 # %%
-# Step 2: Load Base Model and Run Baseline
-# ----------------------------------------
-# We use :func:`~pycfast.parsers.parse_cfast_file` to load the base model.
+# Choose the Surrogate Model
+# --------------------------
+# The surrogate model learns the link between the fire and the four alarm times. Nobody
+# knows in advance which type of model works best, so we compare four of them. A quarter of
+# the simulations are kept aside for the final test. The others are used for a
+# cross-validation, where each model is trained five times on 80% of them and tested on the
+# remaining 20%.
 
-model = parse_cfast_file("data/SP_AST_Diesel_1p1.in", "surrogate_models.in")
+INPUTS = ["fire_x", "fire_y", "growth_time", "radiative_fraction"]
+ALARMS = ["alarm_1", "alarm_2", "alarm_3", "alarm_4"]
 
-# %%
-# The parsed model is displayed below.
-model.summary()
-
-# %%
-# We use :meth:`~pycfast.CFASTModel.run` to get baseline results
-baseline_results = model.run()
-
-print(f"Baseline TRGSURT max: {baseline_results['devices']['TRGSURT_1'].max():.2f} °C")
-print("Current fire parameters:")
-print(f"Heat of combustion: {model.fires[0].heat_of_combustion} kJ/kg")
-print(f"Radiative fraction: {model.fires[0].radiative_fraction}")
-print(f"Soot yield: {model.fires[0].to_dataframe()['SOOT_YIELD'].iloc[0]}")
-
-# %%
-# Step 3: Load Pre-computed Training Data
-# ---------------------------------------
-# Instead of running 5000 CFAST simulations (which can take hours),
-# we load a precomputed dataset that is included with pycfast using
-# :func:`~pycfast.datasets.load_sp_ast_diesel_1p1`.
-#
-# The data was generated once with Sobol quasi-random sampling across
-# the parameter space (see the module docstring for full details).
-
-training_data = load_sp_ast_diesel_1p1()
-
-# %%
-# The dataset contains the following columns:
-training_data.head()
-
-# %%
-# The target variable is `max_trgsurt` which is the maximum surface temperature of the
-# target device during the simulation. The input parameters are `heat_of_combustion`,
-# `radiative_fraction`, `soot_yield`, and `target_location_z`.
-
-# %%
-# Step 4: Quick Data Exploration
-# ------------------------------
-# Before training surrogate models, it's helpful to understand the relationships between
-# the input parameters and the target variable. We can compute correlation coefficients
-# to see which parameters have the strongest influence on TRGSURT.
-
-input_params = [
-    "heat_of_combustion",
-    "radiative_fraction",
-    "soot_yield",
-    "target_location_z",
-]
-correlations = training_data[input_params].corrwith(training_data["max_trgsurt"])
-
-print("Parameter correlations with TRGSURT:")
-for param, corr in correlations.abs().sort_values(ascending=False).items():
-    direction = "+" if correlations[param] > 0 else "-"
-    print(f"{param}: {direction}{corr:.3f}")
-
-# %%
-# We can also visualize the correlation matrix to see how the input parameters correlate
-# with each other and with the target variable.
-fig, ax = plt.subplots(1, 1, figsize=(8, 6))
-sns.heatmap(training_data.corr(), annot=True, cmap="coolwarm", center=0, ax=ax)
-plt.title("Parameter Correlation Matrix")
-plt.tight_layout()
-plt.show()
-
-# %%
-# The correlation analysis shows that **target height (z-axis position)** has the
-# strongest negative correlation with TRGSURT, which underscores how strongly
-# radiative heat transfer drives target surface temperatures. This makes physical sense
-# since the farther the target device is from the fire source, the lower the surface
-# temperature it experiences. **Radiative fraction** shows the second strongest
-# correlation, showing the importance of radiative heat transfer in determining target
-# surface temperatures in fire scenarios.
-
-# %%
-# Step 5: Train Surrogate Models
-# ------------------------------
-# Now we can train different surrogate models to predict TRGSURT based on the input parameters.
-# We'll evaluate the performance of each model using R² and RMSE metrics on a held-out test set.
-# First, we split the data into training and testing sets.
-X = training_data[input_params].values
-y = training_data["max_trgsurt"].values
 X_train, X_test, y_train, y_test = train_test_split(
-    X, y, test_size=0.2, random_state=42
+    simulations[INPUTS].to_numpy(), simulations[ALARMS].to_numpy(), random_state=0
 )
 
-# %%
-# Next, we define and train several machine learning models.
-models = {}
-metrics = {}
+neural_network = MLPRegressor(
+    hidden_layer_sizes=(64, 64),
+    solver="lbfgs",
+    alpha=0.1,
+    max_iter=5000,
+    random_state=0,
+)
+gaussian_process = GaussianProcessRegressor(
+    Matern(length_scale=np.ones(len(INPUTS)), nu=2.5), alpha=1e-3, normalize_y=True
+)
+models = {
+    "Cubic polynomial": make_pipeline(
+        StandardScaler(), PolynomialFeatures(degree=3), LinearRegression()
+    ),
+    "Random forest": RandomForestRegressor(random_state=0),
+    "Neural network": TransformedTargetRegressor(
+        make_pipeline(StandardScaler(), neural_network), transformer=StandardScaler()
+    ),
+    "Gaussian process": make_pipeline(StandardScaler(), gaussian_process),
+}
+
+errors = pd.Series(
+    {
+        name: -cross_val_score(
+            candidate, X_train, y_train, cv=5, scoring="neg_root_mean_squared_error"
+        ).mean()
+        for name, candidate in models.items()
+    },
+    name="Typical error (s)",
+).sort_values()
+errors.round(1).to_frame()
 
 # %%
-# Prepare models and evaluate their performance:
+# The Gaussian process [1]_ has the smallest error. It works well with a few hundred
+# simulations when the result changes smoothly with the inputs. We train it on all the
+# training simulations and check it on the ones that we kept aside.
+
+surrogate = models[errors.index[0]]
+surrogate.fit(X_train, y_train)
+
+error = root_mean_squared_error(y_test, surrogate.predict(X_test))
+print(f"Typical error of the {errors.index[0]} on new fires: {error:.1f} s")
+
+# %%
+# This error is small compared with the time between two alarms, which is often more
+# than 10 s. The model is accurate enough to replace CFAST here.
+
+# %%
+# Record the Alarms
+# -----------------
+# One more CFAST simulation plays the role of the real fire. It starts at x = 12 m and
+# y = 8 m, and reaches 1 MW in 150 s. We now try to find this from the alarms alone. This
+# Smokeview image shows the gas temperature below the roof when the first detector rings.
 #
-# 1. Linear Regression
-models["Linear"] = Pipeline(
-    [("scaler", StandardScaler()), ("regressor", LinearRegression())]
+# .. image:: /_static/images/smokeview-warehouse.png
+#    :alt: The warehouse in Smokeview, with the fire and the four heat detectors
+#    :width: 800px
+
+model = parse_cfast_file("data/warehouse.in")
+
+start = time.perf_counter()
+with tempfile.TemporaryDirectory() as run_dir:
+    devices = model.run(file_name=str(Path(run_dir) / "real_fire.in"))["devices"]
+cfast_time = time.perf_counter() - start
+
+recorded = np.array(
+    [devices.loc[devices[f"SENSACT_{i}"] > 0, "Time"].min() for i in range(1, 5)]
 )
-models["Linear"].fit(X_train, y_train)
-y_pred = models["Linear"].predict(X_test)
-metrics["Linear"] = {
-    "R²": r2_score(y_test, y_pred),
-    "RMSE": np.sqrt(mean_squared_error(y_test, y_pred)),
-}
+for detector in np.argsort(recorded):
+    print(f"Detector {detector + 1} rings after {recorded[detector]:.0f} s")
 
 # %%
-# 2. Polynomial Regression
-models["Polynomial"] = Pipeline(
-    [
-        ("scaler", StandardScaler()),
-        ("poly", PolynomialFeatures(degree=2, include_bias=False)),
-        ("regressor", LinearRegression()),
-    ]
-)
-models["Polynomial"].fit(X_train, y_train)
-y_pred = models["Polynomial"].predict(X_test)
-metrics["Polynomial"] = {
-    "R²": r2_score(y_test, y_pred),
-    "RMSE": np.sqrt(mean_squared_error(y_test, y_pred)),
-}
+# Locate the Fire
+# ---------------
+# We now go the other way, from the alarms to the fire. We draw 100,000 fires at random,
+# predict their alarms, and keep the ones that match what we recorded. Finding a fire
+# from sensors with a model trained on CFAST has also been studied in larger buildings
+# [2]_.
 
-# %%
-# 3. Gradient Boosting
-models["Gradient Boosting"] = Pipeline(
-    [
-        ("scaler", StandardScaler()),
-        ("regressor", GradientBoostingRegressor(n_estimators=100, random_state=42)),
-    ]
-)
-models["Gradient Boosting"].fit(X_train, y_train)
-y_pred = models["Gradient Boosting"].predict(X_test)
-metrics["Gradient Boosting"] = {
-    "R²": r2_score(y_test, y_pred),
-    "RMSE": np.sqrt(mean_squared_error(y_test, y_pred)),
-}
+N_FIRES = 100_000
 
-# %%
-# 4. Random Forest
-models["Random Forest"] = Pipeline(
-    [
-        ("scaler", StandardScaler()),
-        ("regressor", RandomForestRegressor(n_estimators=100, random_state=42)),
-    ]
-)
-models["Random Forest"].fit(X_train, y_train)
-y_pred = models["Random Forest"].predict(X_test)
-metrics["Random Forest"] = {
-    "R²": r2_score(y_test, y_pred),
-    "RMSE": np.sqrt(mean_squared_error(y_test, y_pred)),
-}
-
-
-# %%
-# 5. Neural net model
-class SimpleNN(nn.Module):
-    def __init__(self, input_size):
-        super().__init__()
-        self.net = nn.Sequential(
-            nn.Linear(input_size, 16),
-            nn.ReLU(),
-            nn.Linear(16, 16),
-            nn.ReLU(),
-            nn.Linear(16, 1),
-        )
-
-    def forward(self, x):
-        return self.net(x)
-
-
-scaler_nn = StandardScaler()
-X_train_scaled = scaler_nn.fit_transform(X_train)
-X_test_scaled = scaler_nn.transform(X_test)
-
-y_scaler = StandardScaler()
-y_train_scaled = y_scaler.fit_transform(y_train.reshape(-1, 1)).flatten()
-
-X_train_tensor = torch.FloatTensor(X_train_scaled)
-y_train_tensor = torch.FloatTensor(y_train_scaled).reshape(-1, 1)
-X_test_tensor = torch.FloatTensor(X_test_scaled)
-
-val_fraction = 0.2
-n_val = int(len(X_train_tensor) * val_fraction)
-X_val_tensor = X_train_tensor[:n_val]
-y_val_tensor = y_train_tensor[:n_val]
-X_tr_tensor = X_train_tensor[n_val:]
-y_tr_tensor = y_train_tensor[n_val:]
-
-train_dataset = TensorDataset(X_tr_tensor, y_tr_tensor)
-val_dataset = TensorDataset(X_val_tensor, y_val_tensor)
-
-train_loader = DataLoader(train_dataset, batch_size=16, shuffle=True)
-val_loader = DataLoader(val_dataset, batch_size=256, shuffle=False)
-
-model_nn = SimpleNN(X_train.shape[1])
-criterion = nn.MSELoss()
-optimizer = optim.Adam(model_nn.parameters(), lr=0.001, weight_decay=1e-5)
-scheduler = optim.lr_scheduler.ReduceLROnPlateau(
-    optimizer, mode="min", factor=0.5, patience=10
+rng = np.random.default_rng(seed=0)
+fires = rng.uniform(
+    simulations[INPUTS].min(), simulations[INPUTS].max(), size=(N_FIRES, len(INPUTS))
 )
 
-best_val_loss = float("inf")
-patience = 20
-patience_counter = 0
-best_state = None
-
-history = {"train": [], "val": []}
-
-for epoch in range(1000):
-    model_nn.train()
-    train_loss = 0.0
-    for batch_X, batch_y in train_loader:
-        optimizer.zero_grad()
-        outputs = model_nn(batch_X)
-        loss = criterion(outputs, batch_y)
-        loss.backward()
-        torch.nn.utils.clip_grad_norm_(model_nn.parameters(), max_norm=1.0)
-        optimizer.step()
-        train_loss += loss.item()
-    train_loss /= len(train_loader)
-
-    model_nn.eval()
-    with torch.no_grad():
-        val_loss = 0.0
-        for batch_X, batch_y in val_loader:
-            outputs = model_nn(batch_X)
-            val_loss += criterion(outputs, batch_y).item()
-        val_loss /= len(val_loader)
-
-    scheduler.step(val_loss)
-
-    history["train"].append(train_loss)
-    history["val"].append(val_loss)
-
-    if epoch % 40 == 0:
-        print(
-            f"Epoch {epoch}, Train Loss: {train_loss:.6f}, Val Loss: {val_loss:.6f}, LR: {optimizer.param_groups[0]['lr']:.6f}"
-        )
-
-    if val_loss < best_val_loss:
-        best_val_loss = val_loss
-        best_state = {k: v.clone() for k, v in model_nn.state_dict().items()}
-        patience_counter = 0
-    else:
-        patience_counter += 1
-        if patience_counter >= patience:
-            print(f"Early stopping at epoch {epoch + 1}")
-            break
-
-if best_state:
-    model_nn.load_state_dict(best_state)
-
-model_nn.eval()
-with torch.no_grad():
-    y_pred_nn_scaled = model_nn(X_test_tensor).cpu().numpy()
-    y_pred_nn = y_scaler.inverse_transform(y_pred_nn_scaled).flatten()
-
-models["Neural Network"] = {
-    "model": model_nn,
-    "scaler": scaler_nn,
-    "y_scaler": y_scaler,
-}
-
-metrics["Neural Network"] = {
-    "R²": r2_score(y_test, y_pred_nn),
-    "RMSE": np.sqrt(mean_squared_error(y_test, y_pred_nn)),
-}
+start = time.perf_counter()
+predicted = surrogate.predict(fires)
+print(f"Surrogate model: {time.perf_counter() - start:.1f} s")
+print(f"CFAST, one simulation at a time: {N_FIRES * cfast_time / 3600:.0f} hours")
 
 # %%
-# Plotting the training history shows that the model is learning well without overfitting.
+# Each time a detector rings, we keep the fires that match all the alarms so far, to
+# within 10 s. This margin covers the error of the surrogate, but also those of CFAST
+# and of the detectors. The silent detectors also help, since they must ring later.
+#
+# The line at the top gives the time of each alarm. The maps below show what we know after
+# each of the first three. The floor is divided into squares of 1 m², and a square is
+# colored when at least one possible fire starts in it.
 
-plt.figure(figsize=(7, 4))
-plt.plot(history["train"], label="Training Loss", color="#0072B2", linewidth=2)
-plt.plot(history["val"], label="Validation Loss", color="#D55E00", linewidth=2)
-plt.xlabel("Epoch", fontsize=12)
-plt.ylabel("MSE Loss (scaled)", fontsize=12)
-plt.title("Neural Network Training and Validation Loss", fontsize=14)
-plt.yscale("log")
-plt.legend(fontsize=11)
-plt.grid(True, alpha=0.4)
+TOLERANCE = 10  # s
 
-min_val_epoch = np.argmin(history["val"])
-min_val_loss = history["val"][min_val_epoch]
+detector_positions = np.array([device.location[:2] for device in model.devices])
+order = np.argsort(recorded)
 
-plt.tight_layout()
+fig, axes = plt.subplot_mosaic(
+    [["timeline"] * 3, [1, 2, 3]],
+    figsize=(9, 4.6),
+    height_ratios=[1, 3],
+    layout="constrained",
+)
+number_style = {"color": "white", "weight": "bold", "ha": "center", "va": "center"}
+
+timeline = axes["timeline"]
+timeline.plot(recorded[order], np.zeros(4), "-o", color="#0B3354", markersize=17)
+for number, alarm_time in enumerate(recorded[order], start=1):
+    timeline.text(alarm_time, 0, number, **number_style)
+    timeline.text(alarm_time, 0.6, f"{alarm_time:.0f} s", ha="center")
+timeline.set(ylim=(-0.6, 1.2), title="Time of each alarm")
+timeline.axis("off")
+
+for n_alarms in (1, 2, 3):
+    ringing, silent = order[:n_alarms], order[n_alarms:]
+    now = recorded[ringing[-1]]
+    matches = np.abs(predicted[:, ringing] - recorded[ringing]) < TOLERANCE
+    possible = matches.all(axis=1) & (predicted[:, silent] > now).all(axis=1)
+    fast, slow = np.percentile(fires[possible, 2], [5, 95])
+    print(
+        f"After alarm {n_alarms}: {possible.sum()} possible fires,"
+        f" 1 MW reached in {fast:.0f} to {slow:.0f} s"
+    )
+
+    ax = axes[n_alarms]
+    squares = np.unique(np.floor(fires[possible, :2]), axis=0)
+    x, y = squares.T
+    ax.bar(x, 1, 1, y, align="edge", color="#D55E00", label="Where the fire can be")
+    ax.plot(*detector_positions[ringing].T, "o", c="#0B3354", ms=14, label="Ringing")
+    ax.plot(
+        *detector_positions[silent].T, "o", c="white", mec="k", ms=8, label="Silent"
+    )
+    ax.plot(*model.fires[0].location, "*", c="white", mec="k", ms=14, label="Real fire")
+    for number, position in enumerate(detector_positions[ringing], start=1):
+        ax.text(*position, number, **number_style)
+    ax.set(xlim=(0, 30), ylim=(0, 20), aspect="equal", xlabel="x (m)")
+    ax.set_title(f"After alarm {n_alarms}\n{len(squares)} m² to search")
+
+axes[1].set_ylabel("y (m)")
+fig.legend(*ax.get_legend_handles_labels(), loc="outside lower center", ncols=4)
+
 plt.show()
 
 # %%
-# Step 6: Evaluate and Compare Models
-# -----------------------------------
-# Now that we have trained several surrogate models, we can evaluate their performance
-# on the test set and compare their predictions against the actual CFAST simulation
-# results. Below is a summary of the performance metrics for each model.
-for name, metric in metrics.items():
-    print(f"{name}: R² = {metric['R²']:.4f}, RMSE = {metric['RMSE']:.2f} °C")
-
-best_model = max(metrics.keys(), key=lambda k: metrics[k]["R²"])
-print(f"\nBest model: {best_model} (R² = {metrics[best_model]['R²']:.4f})")
-
-# %%
-# We can also visualize the predictions of each model against the actual values to see
-# how well they match.
-model_names = list(metrics.keys())
-n_models = len(model_names)
-
-fig = plt.figure(figsize=(20, 12))
-
-for i, model_name in enumerate(model_names):
-    ax = plt.subplot(2, n_models, i + 1)
-
-    if model_name == "Neural Network":
-        model_obj = models[model_name]
-        model_obj["model"].eval()
-        with torch.no_grad():
-            y_pred_scaled = model_obj["model"](X_test_tensor).numpy()
-            y_pred = model_obj["y_scaler"].inverse_transform(y_pred_scaled).flatten()
-    else:
-        y_pred = models[model_name].predict(X_test)
-
-    ax.scatter(y_test, y_pred, alpha=0.6, s=30)
-    min_val, max_val = y_test.min(), y_test.max()
-    ax.plot([min_val, max_val], [min_val, max_val], "r--", linewidth=2)
-    ax.set_xlabel("Actual TRGSURT (°C)")
-    ax.set_ylabel("Predicted TRGSURT (°C)")
-    ax.set_title(f"{model_name}\nR² = {metrics[model_name]['R²']:.4f}")
-    ax.grid(True, alpha=0.3)
-
-    ax.text(
-        0.05,
-        0.95,
-        f"RMSE = {metrics[model_name]['RMSE']:.1f}°C",
-        transform=ax.transAxes,
-        verticalalignment="top",
-        bbox={"boxstyle": "round", "facecolor": "white", "alpha": 0.8},
-    )
-
-ax_r2 = plt.subplot(2, 2, 3)
-r2_scores = [metrics[m]["R²"] for m in model_names]
-colors = ["blue", "green", "orange", "red"][: len(model_names)]
-
-bars = ax_r2.bar(model_names, r2_scores, color=colors)
-ax_r2.set_ylabel("R² Score")
-ax_r2.set_title("R² Score Comparison")
-ax_r2.tick_params(axis="x", rotation=45)
-ax_r2.grid(True, alpha=0.3)
-
-for bar, score in zip(bars, r2_scores, strict=False):
-    height = bar.get_height()
-    ax_r2.text(
-        bar.get_x() + bar.get_width() / 2.0,
-        height + 0.01,
-        f"{score:.3f}",
-        ha="center",
-        va="bottom",
-        fontsize=9,
-    )
-
-ax_rmse = plt.subplot(2, 2, 4)
-rmse_scores = [metrics[m]["RMSE"] for m in model_names]
-
-bars = ax_rmse.bar(model_names, rmse_scores, color=colors)
-ax_rmse.set_ylabel("RMSE (°C)")
-ax_rmse.set_title("RMSE Comparison")
-ax_rmse.tick_params(axis="x", rotation=45)
-ax_rmse.grid(True, alpha=0.3)
-
-for bar, score in zip(bars, rmse_scores, strict=False):
-    height = bar.get_height()
-    ax_rmse.text(
-        bar.get_x() + bar.get_width() / 2.0,
-        height + 1,
-        f"{score:.1f}",
-        ha="center",
-        va="bottom",
-        fontsize=9,
-    )
-
-plt.subplots_adjust(wspace=0.4, hspace=0.4)
-plt.show()
+# The first alarm only tells which quarter of the warehouse is burning. The second one
+# leaves an arc around the first detector, and the third one leaves a few square meters
+# around the real fire. This takes less than a minute after the first alarm. The range of
+# growth times also narrows around the true value of 150 s. The last detector rings 10 s
+# later and adds almost nothing.
+#
+# This surrogate model is only valid for this warehouse and inside the ranges of the
+# training simulations. It is worth the effort when the answer cannot wait, or when the
+# same question comes back often. For a single study with a few thousand simulations,
+# running CFAST directly is simpler.
 
 # %%
-# Step 7: Rough Speed Comparison
-# ------------------------------
-# Finally, we can compare the prediction speed of the best surrogate model against
-# running a full CFAST simulation.
-
-import time
-
-import pandas as pd
-
-
-def run_cfast_simulation(row: pd.Series) -> float:
-    """Run one CFAST simulation and return max TRGSURT."""
-    data_table = model.fires[0].to_dataframe().assign(SOOT_YIELD=row["soot_yield"])
-    temp_model = model.update_fire_params(
-        fire="n-Decane Test 1_Fire",
-        data_table=data_table,
-        heat_of_combustion=row["heat_of_combustion"],
-        radiative_fraction=row["radiative_fraction"],
-    )
-    temp_model = temp_model.update_device_params(
-        device="Targ 1",
-        location=(50.0, 50.0, row["target_location_z"]),
-    )
-    sim_results = temp_model.run()
-    return float(sim_results["devices"]["TRGSURT_1"].max())
-
-
-test_params = training_data.iloc[0]
-start = time.time()
-test_model_run = run_cfast_simulation(test_params)
-cfast_time = time.time() - start
-
-test_X = np.array(
-    [
-        [
-            test_params["heat_of_combustion"],
-            test_params["radiative_fraction"],
-            test_params["soot_yield"],
-            test_params["target_location_z"],
-        ]
-    ]
-)
-
-start = time.time()
-if best_model == "Neural Network":
-    X_scaled = models[best_model]["scaler"].transform(test_X)
-    X_tensor = torch.FloatTensor(X_scaled)
-    models[best_model]["model"].eval()
-    with torch.no_grad():
-        pred = models[best_model]["model"](X_tensor).numpy()
-else:
-    pred = models[best_model].predict(test_X)
-surrogate_time = time.time() - start
-
-speedup = cfast_time / surrogate_time
-print("Rough Speed comparison:")
-print(f"CFAST: {cfast_time:.3f} seconds")
-print(f"{best_model}: {surrogate_time:.6f} seconds")
-print(f"Speedup: {speedup:.0f}x faster")
-
-# %%
-# Surrogate models perform well on test data and are able to speed up predictions by
-# several orders of magnitude. Of course this is because the parameter space is small
-# and the model is simple. Larger CFAST scenarios with broader parameter spaces will
-# require more training data and more sophisticated surrogates.
-
-# %%
-# Cleanup
-# -------
-
-import glob
-import os
-
-files_to_remove = glob.glob("surrogate_models*")
-for file in files_to_remove:
-    if os.path.exists(file):
-        os.remove(file)
-
-print("Cleanup completed!")
+# References
+# ----------
+# .. [1] C. E. Rasmussen, C. K. I. Williams, "Gaussian Processes for Machine Learning," The MIT
+#    Press (2005), https://doi.org/10.7551/mitpress/3206.001.0001
+#
+# .. [2] L. Kou, X. Wang, X. Guo, J. Zhu, H. Zhang, "Deep Learning Based Inverse Model for
+#    Building Fire Source Location and Intensity Estimation," Fire Safety Journal 121 (2021)
+#    103310, https://doi.org/10.1016/j.firesaf.2021.103310
