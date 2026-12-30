@@ -21,7 +21,8 @@ from pycfast.parsers import parse_cfast_file
 # --------------------
 # The file we will parse is :ref:`PRS_D1.in <input-prs-d1>`, one of the CFAST validation cases
 # [1]_. It reproduces a fire test in two rooms connected by a door.
-# :func:`~pycfast.parsers.parse_cfast_file` returns a :class:`~pycfast.CFASTModel`. With
+# :func:`~pycfast.parsers.parse_cfast_file` reads this text file and turns it into a
+# :class:`~pycfast.CFASTModel`, a Python object that you can inspect, modify and run. With
 # ``output_path``, the new model has its own file name, so the original file is never
 # overwritten.
 

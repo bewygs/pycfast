@@ -128,10 +128,14 @@ worst_windows.round(2)
 # Map the Whole Domain
 # --------------------
 # To understand why three different windows give the same temperature, we run a full
-# grid of 625 windows. This is only affordable because there are two parameters. The
-# sizes are evenly spaced on a log scale, which means that each width is about 11% larger
-# than the previous one, and each height about 7%. This puts more points on the small
-# windows, where the temperature changes faster.
+# grid of 625 windows. The sizes are evenly spaced on a log scale, which means that each
+# width is about 11% larger than the previous one, and each height about 7%. This puts more
+# points on the small windows, where the temperature changes faster.
+#
+# A grid is only affordable here because there are two parameters. With 25 values for each,
+# three parameters would already need 15,625 simulations, and five almost 10 million. Real
+# studies often vary many more than two, and this is where an optimization algorithm is
+# most useful. This example keeps two so that we can draw the whole surface.
 
 W, H = np.meshgrid(np.geomspace(*WIDTHS, 25), np.geomspace(*HEIGHTS, 25))
 
@@ -204,25 +208,22 @@ plt.show()
 # %%
 # Compare with a Hand Calculation
 # -------------------------------
-# All the windows of the ridge have something in common. They let in just enough air for
-# the whole fire to burn inside the room. This can be estimated by hand in three steps,
-# for an opening of width :math:`W` and height :math:`H` in meters.
-# The hand calculation is simpler than CFAST. It assumes that hot gas fills the whole room,
-# while CFAST splits the room into two layers [3]_.
+# All the windows of the ridge let in just enough air for the whole fire to burn inside the
+# room. A hand calculation shows it, for an opening of width :math:`W` and height
+# :math:`H` in meters. It assumes that hot gas fills the whole room and that the fire uses
+# all the oxygen of the incoming air. CFAST splits the room into two layers, and the fire
+# weakens when the oxygen gets low [3]_.
 #
-# **Air entering the room:** the hot gas leaves through the top of the window, while cold air
-# enters through the bottom. The two flows are separated by a neutral level. Below it, the
-# cold air outside is heavier than the hot gas inside, and the difference in weight pushes
-# the air in. At a distance :math:`z` below the neutral level, Bernoulli's equation gives
-# the speed of the air:
+# **Air entering the room:** below the neutral level, the pressure is higher outside and
+# cold air comes in. At a distance :math:`z` below this level, Bernoulli's equation gives
 #
 # .. math::
 #
 #    v(z) = \sqrt{2 g z \, \frac{\rho_0 - \rho_g}{\rho_0}}
 #
-# where :math:`\rho_0` is the density of the cold air and :math:`\rho_g` the density of the
-# hot gas. We add up this speed over the height :math:`h_{in}` where the air enters. The
-# coefficient :math:`C_d \approx 0.7` accounts for the flow that narrows at the edges:
+# where :math:`\rho_0` and :math:`\rho_g` are the densities of the cold air and of the hot
+# gas. Integrating over the inflow height :math:`h_{in}`, with a discharge coefficient
+# :math:`C_d \approx 0.7`, gives
 #
 # .. math::
 #
@@ -230,31 +231,27 @@ plt.show()
 #    = \frac{2}{3} \, C_d \, \rho_0 W
 #    \sqrt{2 g \, \frac{\rho_0 - \rho_g}{\rho_0}} \; h_{in}^{3/2}
 #
-# As much gas leaves the room as air enters it, which puts the neutral level at about 40%
-# of the height of the window. With :math:`h_{in} \approx 0.4 H` and :math:`\rho_0 = 1.2`
-# kg/m³, the formula becomes:
+# Neglecting the mass of the burnt fuel, the outflow equals the inflow, which gives
+# :math:`h_{in} \approx 0.4 H`. With :math:`\rho_0 = 1.2` kg/m³ and
+# :math:`\rho_g \approx 0.4` kg/m³ (gas at about 600 °C):
 #
 # .. math::
 #
 #    \dot{m}_{air} \approx 0.5 \, W H^{3/2} \quad \text{(kg/s)}
 #
-# The factor 0.5 hardly depends on the temperature of the gas, and is known since the work
-# of Kawagoe in the 1950s [4]_ [5]_.
+# Above about 300 °C, the factor 0.5 hardly depends on the gas temperature, a result known
+# since Kawagoe [4]_ [5]_.
 #
-# **Heat released by this air:** most fuels release about 13.1 MJ for each kilogram of
-# oxygen that they consume [6]_. Oxygen is 23% of the mass of air, so one kilogram of
-# air releases about :math:`13.1 \times 0.23 = 3` MJ.
-#
-# **Largest fire inside the room:** we multiply the two results, with 3 MJ = 3000 kJ, to
-# get the heat release rate in kW:
+# **Largest fire inside the room:** most fuels release about 13.1 MJ per kilogram of oxygen
+# [6]_, that is :math:`13.1 \times 0.23 \approx 3` MJ per kilogram of air. In kW:
 #
 # .. math::
 #
 #    \dot{Q}_{max} \approx 0.5 \times 3000 \, W H^{3/2} = 1500 \, W H^{3/2}
 #
-# The product :math:`W H^{3/2}` is called the ventilation factor. Our 3 MW fire needs
-# 3000 / 1500 = 2 m\ :sup:`5/2`. The dashed line below shows all the windows with this value.
-# The arrows go from the start of each search to its answer.
+# The whole chain can be found in [7]_. Our 3 MW fire therefore needs a ventilation factor
+# :math:`W H^{3/2}` of 3000 / 1500 = 2 m\ :sup:`5/2`. The dashed line below shows all the
+# windows with this value. The arrows go from the start of each search to its answer.
 
 fire_curve = model.fires[0].to_dataframe()
 critical_factor = fire_curve["HRR"].max() / 1500
@@ -378,8 +375,9 @@ plt.show()
 # %%
 # With the small window, the fire runs out of oxygen and stays below 1 MW. With the
 # largest one, it reaches 3 MW, but much of the heat leaves through the opening. The
-# worst window is the smallest one that still lets the whole fire burn inside the room. It
-# brings just enough oxygen to feed the fire, and lets out as little heat as possible.
+# worst window has the smallest ventilation factor that still lets the whole fire burn
+# inside the room. It brings just enough oxygen to feed the fire, and lets out as little
+# heat as possible.
 #
 # The two extreme windows of the first check missed this case by more than 300 °C. The
 # same method can search for other worst cases, such as the position of a fire. Only the
@@ -389,7 +387,8 @@ plt.show()
 # References
 # ----------
 # .. [1] EN 1993-1-2, "Eurocode 3: Design of Steel Structures - Part 1-2: General Rules -
-#    Structural Fire Design," CEN (2005), clause 4.2.4.
+#    Structural Fire Design," CEN (2005), clause 4.2.4. BSI edition:
+#    https://knowledge.bsigroup.com/products/eurocode-3-design-of-steel-structures-general-rules-structural-fire-design
 #
 # .. [2] J. A. Nelder, R. Mead, "A Simplex Method for Function Minimization," The Computer
 #    Journal 7 (1965) 308-313, https://doi.org/10.1093/comjnl/7.4.308
@@ -408,3 +407,7 @@ plt.show()
 # .. [6] C. Huggett, "Estimation of Rate of Heat Release by Means of Oxygen Consumption
 #    Measurements," Fire and Materials 4 (1980) 61-65,
 #    https://doi.org/10.1002/fam.810040202
+#
+# .. [7] J. G. Quintiere, "A Simple Correlation for Predicting Temperature in a Room Fire,"
+#    NBSIR 83-2712, National Bureau of Standards (1983), pages 19 and 23,
+#    https://doi.org/10.6028/NBS.IR.83-2712
