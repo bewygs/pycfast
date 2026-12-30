@@ -3,6 +3,8 @@ All notable changes to PyCFAST are documented in this file.
 
 ## [0.3.0] - 2026-12-30
 
+This release fixes many cases where PyCFAST or CFAST gave wrong results without any error.
+
 ### Breaking changes
 - `Device`: `depth_units` now defaults to `"FRACTION"`, like CFAST, instead of `"M"`. A `temperature_depth` in meters now needs `depth_units="M"` (#321)
 - `SimulationEnvironment`: `lower_oxygen_limit` is a mass fraction between 0 and 0.23, not a percentage: use `0.15` instead of `15` (#293)
