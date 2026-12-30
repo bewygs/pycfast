@@ -1,0 +1,42 @@
+&HEAD VERSION = 7700 TITLE = 'Electrical cabinet fire' /
+
+!! Scenario Configuration
+&TIME SIMULATION = 2700 PRINT = 2700 SMOKEVIEW = 2700 SPREADSHEET = 30 /
+&INIT PRESSURE = 101325 RELATIVE_HUMIDITY = 50 INTERIOR_TEMPERATURE = 20 EXTERIOR_TEMPERATURE = 20 /
+
+!! Material Properties
+&MATL ID = 'CONCRETE' MATERIAL = 'Concrete' CONDUCTIVITY = 1.6 DENSITY = 2400 SPECIFIC_HEAT = 0.75 THICKNESS = 0.2 EMISSIVITY = 0.94 /
+&MATL ID = 'CABLE' MATERIAL = 'Electrical Cable' CONDUCTIVITY = 0.2 DENSITY = 2264 SPECIFIC_HEAT = 1.5 THICKNESS = 0.015 EMISSIVITY = 0.8 /
+
+!! Compartments
+&COMP ID = 'Electrical room' DEPTH = 4 HEIGHT = 3 WIDTH = 5
+      CEILING_MATL_ID = 'CONCRETE' CEILING_THICKNESS = 0.2 WALL_MATL_ID = 'CONCRETE' WALL_THICKNESS = 0.2 FLOOR_MATL_ID = 'CONCRETE' FLOOR_THICKNESS = 0.2
+      ORIGIN = 0, 0, 0 GRID = 50, 50, 50 /
+
+!! Wall Vents
+!! The door is closed: only the gap below it lets air through
+&VENT TYPE = 'WALL' ID = 'Door gap' COMP_IDS = 'Electrical room', 'OUTSIDE' BOTTOM = 0 HEIGHT = 0.02 WIDTH = 0.9 FACE = 'FRONT' OFFSET = 3 /
+
+!! Mechanical Vents
+&VENT TYPE = 'MECHANICAL' ID = 'Supply' COMP_IDS = 'OUTSIDE', 'Electrical room'
+      AREAS = 0.1, 0.1 HEIGHTS = 0.5, 0.5 ORIENTATIONS = 'VERTICAL', 'VERTICAL' FLOW = 0.2 CUTOFFS = 200, 300 OFFSETS = 0, 2.5 FILTER_TIME = 0 FILTER_EFFICIENCY = 0 /
+&VENT TYPE = 'MECHANICAL' ID = 'Exhaust' COMP_IDS = 'Electrical room', 'OUTSIDE'
+      AREAS = 0.1, 0.1 HEIGHTS = 2.6, 2.6 ORIENTATIONS = 'VERTICAL', 'VERTICAL' FLOW = 0.2 CUTOFFS = 200, 300 OFFSETS = 5, 2 FILTER_TIME = 0 FILTER_EFFICIENCY = 0 /
+
+!! Fires
+&FIRE ID = 'Cabinet' COMP_ID = 'Electrical room' FIRE_ID = 'Cabinet_Fire' LOCATION = 0.5, 1.5 /
+&CHEM ID = 'Cabinet_Fire' CARBON = 3 CHLORINE = 0.5 HYDROGEN = 4.5 NITROGEN = 0 OXYGEN = 0 HEAT_OF_COMBUSTION = 10300 RADIATIVE_FRACTION = 0.45 /
+&TABL ID = 'Cabinet_Fire' LABELS = 'TIME', 'HRR', 'HEIGHT', 'AREA', 'CO_YIELD', 'SOOT_YIELD', 'HCN_YIELD', 'HCL_YIELD', 'TRACE_YIELD' /
+&TABL ID = 'Cabinet_Fire' DATA = 0, 0, 2, 0.3, 0.082, 0.175, 0, 0, 0 /
+&TABL ID = 'Cabinet_Fire' DATA = 180, 25, 2, 0.3, 0.082, 0.175, 0, 0, 0 /
+&TABL ID = 'Cabinet_Fire' DATA = 360, 100, 2, 0.3, 0.082, 0.175, 0, 0, 0 /
+&TABL ID = 'Cabinet_Fire' DATA = 540, 225, 2, 0.3, 0.082, 0.175, 0, 0, 0 /
+&TABL ID = 'Cabinet_Fire' DATA = 720, 400, 2, 0.3, 0.082, 0.175, 0, 0, 0 /
+&TABL ID = 'Cabinet_Fire' DATA = 1200, 400, 2, 0.3, 0.082, 0.175, 0, 0, 0 /
+&TABL ID = 'Cabinet_Fire' DATA = 2340, 0, 2, 0.3, 0.082, 0.175, 0, 0, 0 /
+
+!! Devices
+&DEVC ID = 'Cable' COMP_ID = 'Electrical room' LOCATION = 2, 1.5, 2.6 TYPE = 'CYLINDER' MATL_ID = 'CABLE' SURFACE_ORIENTATION = 'Cabinet'
+      TEMPERATURE_DEPTH = 0.0015 DEPTH_UNITS = 'M' /
+
+&TAIL /

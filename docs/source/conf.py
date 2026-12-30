@@ -147,6 +147,8 @@ sphinx_gallery_conf = {
     "parallel": True,
     # hide the per-example `# sphinx_gallery_*` settings from the rendered code
     "remove_config_comments": True,
+    # address of the images in the downloaded notebooks
+    "notebook_images": "https://pycfast.org/",
 }
 
 def linkcode_resolve(domain, info):

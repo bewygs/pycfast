@@ -1,0 +1,68 @@
+&HEAD VERSION = 7700 TITLE = 'Warehouse with four heat detectors' /
+
+!! Scenario Configuration
+&TIME SIMULATION = 720 PRINT = 720 SMOKEVIEW = 720 SPREADSHEET = 1 /
+&INIT PRESSURE = 101325 RELATIVE_HUMIDITY = 50 INTERIOR_TEMPERATURE = 20 EXTERIOR_TEMPERATURE = 20 /
+
+!! Material Properties
+&MATL ID = 'CONCRETE' MATERIAL = 'Concrete' CONDUCTIVITY = 1.6 DENSITY = 2400 SPECIFIC_HEAT = 0.75 THICKNESS = 0.15 EMISSIVITY = 0.94 /
+&MATL ID = 'STEEL' MATERIAL = 'Steel' CONDUCTIVITY = 45.8 DENSITY = 7850 SPECIFIC_HEAT = 0.6 THICKNESS = 0.0015 EMISSIVITY = 0.8 /
+
+!! Compartments
+&COMP ID = 'Warehouse' DEPTH = 20 HEIGHT = 6 WIDTH = 30
+      CEILING_MATL_ID = 'STEEL' CEILING_THICKNESS = 0.0015 WALL_MATL_ID = 'STEEL' WALL_THICKNESS = 0.0015 FLOOR_MATL_ID = 'CONCRETE' FLOOR_THICKNESS = 0.15
+      ORIGIN = 0, 0, 0 GRID = 50, 50, 50 /
+
+!! Wall Vents
+&VENT TYPE = 'WALL' ID = 'Loading door' COMP_IDS = 'Warehouse', 'OUTSIDE' BOTTOM = 0 HEIGHT = 4 WIDTH = 4 FACE = 'FRONT' OFFSET = 13 /
+
+!! Fires
+!! The fire reaches 1 MW in 150 s and is limited to 5 MW
+&FIRE ID = 'Storage' COMP_ID = 'Warehouse' FIRE_ID = 'Storage_Fire' LOCATION = 12, 8 /
+&CHEM ID = 'Storage_Fire' CARBON = 1 CHLORINE = 0 HYDROGEN = 1.7 NITROGEN = 0 OXYGEN = 0.72 HEAT_OF_COMBUSTION = 17100 RADIATIVE_FRACTION = 0.35 /
+&TABL ID = 'Storage_Fire' LABELS = 'TIME', 'HRR', 'HEIGHT', 'AREA', 'CO_YIELD', 'SOOT_YIELD', 'HCN_YIELD', 'HCL_YIELD', 'TRACE_YIELD' /
+&TABL ID = 'Storage_Fire' DATA = 0, 0, 0.5, 2, 0.004, 0.015, 0, 0, 0 /
+&TABL ID = 'Storage_Fire' DATA = 20, 17.78, 0.5, 2, 0.004, 0.015, 0, 0, 0 /
+&TABL ID = 'Storage_Fire' DATA = 40, 71.11, 0.5, 2, 0.004, 0.015, 0, 0, 0 /
+&TABL ID = 'Storage_Fire' DATA = 60, 160, 0.5, 2, 0.004, 0.015, 0, 0, 0 /
+&TABL ID = 'Storage_Fire' DATA = 80, 284.4, 0.5, 2, 0.004, 0.015, 0, 0, 0 /
+&TABL ID = 'Storage_Fire' DATA = 100, 444.4, 0.5, 2, 0.004, 0.015, 0, 0, 0 /
+&TABL ID = 'Storage_Fire' DATA = 120, 640, 0.5, 2, 0.004, 0.015, 0, 0, 0 /
+&TABL ID = 'Storage_Fire' DATA = 140, 871.1, 0.5, 2, 0.004, 0.015, 0, 0, 0 /
+&TABL ID = 'Storage_Fire' DATA = 160, 1138, 0.5, 2, 0.004, 0.015, 0, 0, 0 /
+&TABL ID = 'Storage_Fire' DATA = 180, 1440, 0.5, 2, 0.004, 0.015, 0, 0, 0 /
+&TABL ID = 'Storage_Fire' DATA = 200, 1778, 0.5, 2, 0.004, 0.015, 0, 0, 0 /
+&TABL ID = 'Storage_Fire' DATA = 220, 2151, 0.5, 2, 0.004, 0.015, 0, 0, 0 /
+&TABL ID = 'Storage_Fire' DATA = 240, 2560, 0.5, 2, 0.004, 0.015, 0, 0, 0 /
+&TABL ID = 'Storage_Fire' DATA = 260, 3004, 0.5, 2, 0.004, 0.015, 0, 0, 0 /
+&TABL ID = 'Storage_Fire' DATA = 280, 3484, 0.5, 2, 0.004, 0.015, 0, 0, 0 /
+&TABL ID = 'Storage_Fire' DATA = 300, 4000, 0.5, 2, 0.004, 0.015, 0, 0, 0 /
+&TABL ID = 'Storage_Fire' DATA = 320, 4551, 0.5, 2, 0.004, 0.015, 0, 0, 0 /
+&TABL ID = 'Storage_Fire' DATA = 340, 5000, 0.5, 2, 0.004, 0.015, 0, 0, 0 /
+&TABL ID = 'Storage_Fire' DATA = 360, 5000, 0.5, 2, 0.004, 0.015, 0, 0, 0 /
+&TABL ID = 'Storage_Fire' DATA = 380, 5000, 0.5, 2, 0.004, 0.015, 0, 0, 0 /
+&TABL ID = 'Storage_Fire' DATA = 400, 5000, 0.5, 2, 0.004, 0.015, 0, 0, 0 /
+&TABL ID = 'Storage_Fire' DATA = 420, 5000, 0.5, 2, 0.004, 0.015, 0, 0, 0 /
+&TABL ID = 'Storage_Fire' DATA = 440, 5000, 0.5, 2, 0.004, 0.015, 0, 0, 0 /
+&TABL ID = 'Storage_Fire' DATA = 460, 5000, 0.5, 2, 0.004, 0.015, 0, 0, 0 /
+&TABL ID = 'Storage_Fire' DATA = 480, 5000, 0.5, 2, 0.004, 0.015, 0, 0, 0 /
+&TABL ID = 'Storage_Fire' DATA = 500, 5000, 0.5, 2, 0.004, 0.015, 0, 0, 0 /
+&TABL ID = 'Storage_Fire' DATA = 520, 5000, 0.5, 2, 0.004, 0.015, 0, 0, 0 /
+&TABL ID = 'Storage_Fire' DATA = 540, 5000, 0.5, 2, 0.004, 0.015, 0, 0, 0 /
+&TABL ID = 'Storage_Fire' DATA = 560, 5000, 0.5, 2, 0.004, 0.015, 0, 0, 0 /
+&TABL ID = 'Storage_Fire' DATA = 580, 5000, 0.5, 2, 0.004, 0.015, 0, 0, 0 /
+&TABL ID = 'Storage_Fire' DATA = 600, 5000, 0.5, 2, 0.004, 0.015, 0, 0, 0 /
+&TABL ID = 'Storage_Fire' DATA = 620, 5000, 0.5, 2, 0.004, 0.015, 0, 0, 0 /
+&TABL ID = 'Storage_Fire' DATA = 640, 5000, 0.5, 2, 0.004, 0.015, 0, 0, 0 /
+&TABL ID = 'Storage_Fire' DATA = 660, 5000, 0.5, 2, 0.004, 0.015, 0, 0, 0 /
+&TABL ID = 'Storage_Fire' DATA = 680, 5000, 0.5, 2, 0.004, 0.015, 0, 0, 0 /
+&TABL ID = 'Storage_Fire' DATA = 700, 5000, 0.5, 2, 0.004, 0.015, 0, 0, 0 /
+&TABL ID = 'Storage_Fire' DATA = 720, 5000, 0.5, 2, 0.004, 0.015, 0, 0, 0 /
+
+!! Devices
+&DEVC ID = 'Detector 1' COMP_ID = 'Warehouse' LOCATION = 7.5, 5, 5.95 TYPE = 'HEAT_DETECTOR' SETPOINT = 58 RTI = 50 /
+&DEVC ID = 'Detector 2' COMP_ID = 'Warehouse' LOCATION = 22.5, 5, 5.95 TYPE = 'HEAT_DETECTOR' SETPOINT = 58 RTI = 50 /
+&DEVC ID = 'Detector 3' COMP_ID = 'Warehouse' LOCATION = 7.5, 15, 5.95 TYPE = 'HEAT_DETECTOR' SETPOINT = 58 RTI = 50 /
+&DEVC ID = 'Detector 4' COMP_ID = 'Warehouse' LOCATION = 22.5, 15, 5.95 TYPE = 'HEAT_DETECTOR' SETPOINT = 58 RTI = 50 /
+
+&TAIL /
