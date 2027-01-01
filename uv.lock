@@ -588,12 +588,11 @@ wheels = [
 
 [[package]]
 name = "f90nml"
-version = "1.5"
+version = "1.6"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/54/39/5bef20ee2868924029b2d34523839798cc8e48183ca57d9704ae6ef92da6/f90nml-1.5.tar.gz", hash = "sha256:d5585f0051234c742f7515c4b1f8484f8f628a71c4e31f2602357089dcc05fc1", size = 70959, upload-time = "2025-10-07T15:07:14.365Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/16/24/83165d6c9625c9a1a228c1f7d96feff9fe8023c65557b1b6127ceeef1f7f/f90nml-1.6.tar.gz", hash = "sha256:ba22d2d425113b1c29c50d8b61d1e283feade67edba39d69cdbe3bed24dc2140", size = 73401, upload-time = "2026-12-28T19:46:30.824Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/a9/ee/39fc4b67a7ae5ba91d6da18a1b66cbdf6b2f4f88e3a26ca36823f3482dd3/f90nml-1.5-py2.py3-none-any.whl", hash = "sha256:38bbbdfe81eb7ac62e924021c4df6bb5cf4846e2f8ad79bfecb0fd654250180a", size = 51971, upload-time = "2025-10-07T15:07:13.332Z" },
-    { url = "https://files.pythonhosted.org/packages/21/f2/4454eefc15cc326b46530d230c58cc0bb91a1e9797f2842b2a1720cbb233/f90nml-1.5.0-py2.py3-none-any.whl", hash = "sha256:bdf616dbe7e83619feb86d54358fb8d97038133bfd8f9ba9a01eeca5dc4691a7", size = 51994, upload-time = "2025-10-07T15:25:09.064Z" },
+    { url = "https://files.pythonhosted.org/packages/67/c5/a6fdf6028d6a3f71e128f553dcb5d537be1d7fd43e600ed3647e79fe6c51/f90nml-1.6-py2.py3-none-any.whl", hash = "sha256:9696f13ee3638182226224df89c0317910bbab30eac2a512def97a171011b283", size = 52847, upload-time = "2026-12-28T19:46:29.965Z" },
 ]
 
 [[package]]
@@ -2075,7 +2074,7 @@ provides-extras = ["all", "cfast", "dev", "docs", "examples"]
 
 [[package]]
 name = "pydata-sphinx-theme"
-version = "0.25.0"
+version = "0.26.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "accessible-pygments" },
@@ -2091,9 +2090,9 @@ dependencies = [
     { name = "sphinx", version = "9.1.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version == '3.12.*'" },
     { name = "sphinx", version = "9.2.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.13'" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/cd/0f/86b5ade86aec3fbaf322b682698639845069aec5a1b8001df895c9bb2f3e/pydata_sphinx_theme-0.25.0.tar.gz", hash = "sha256:d007ed48d20bc6a55440a294e3528f019ec33d8a0b129445d8a6ee41b696c706", size = 5021189, upload-time = "2026-12-08T09:40:59.312Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/d7/96/373a4055d9c29c3d58e802b9209fb42ed630d01808a6cb24f0804e61cc78/pydata_sphinx_theme-0.26.0.tar.gz", hash = "sha256:365ac410e3912cede82bc858d81ba08f569b1933ae8335cda27f558cf49c0f6e", size = 5017014, upload-time = "2026-12-28T14:03:30.168Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/cc/14/a863ebe84eeb77f736ab5fc295cf9a0f942b821feea525dd0c03de7b12ab/pydata_sphinx_theme-0.25.0-py3-none-any.whl", hash = "sha256:bfe6aa225d55ede16f2fff32ad2c6dce7d36b6815cce81900a32c5106f87d8db", size = 3227977, upload-time = "2026-12-08T09:40:57.299Z" },
+    { url = "https://files.pythonhosted.org/packages/f5/e1/d5b7bf24a56736fe870b35a215c34fdbe7589da263508386a45fc8020f8b/pydata_sphinx_theme-0.26.0-py3-none-any.whl", hash = "sha256:485d3947bac0631a143e2c54288e4055b6a66fe1fa5adae91f0728be1ea6d88c", size = 2668763, upload-time = "2026-12-28T14:03:28.408Z" },
 ]
 
 [[package]]
