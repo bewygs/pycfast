@@ -63,6 +63,7 @@ def add_doctest_namespace(doctest_namespace: dict) -> dict:
     mech_vent = MechanicalVent(
         id="FAN1",
         comps_ids=["OUTSIDE", "ROOM1"],
+        area=[0.1, 0.1],
         offsets=[0.0, 1.0],
     )
     fire1 = Fire(

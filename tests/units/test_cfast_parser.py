@@ -897,6 +897,12 @@ class TestCFASTParser:
         assert vent.heights == (2.0, 2.0)
         assert vent.flow == 0.5
 
+    def test_parse_mechanical_vent_missing_areas(self):
+        """Test that AREAS is required: CFAST 7.7.7 crashes with its default of 0."""
+        params = {"ID": "MECH_VENT1", "COMP_IDS": ["Room1", "Room2"], "FLOW": 0.5}
+        with pytest.raises(ValueError, match="Missing required parameter: AREAS"):
+            CFASTParser()._parse_mechanical_vent(params)
+
     def test_parse_fire_block(self):
         """FIRE block parsing collects a pending instance (no Fire built yet)."""
         parser = CFASTParser()
@@ -1173,7 +1179,12 @@ class TestCFASTParser:
         assert len(parser.ceiling_floor_vents) == 1
 
         # Test mechanical vent routing
-        mech_params = {"TYPE": "MECHANICAL", "ID": "MECH1", "COMP_IDS": ["R1", "R2"]}
+        mech_params = {
+            "TYPE": "MECHANICAL",
+            "ID": "MECH1",
+            "COMP_IDS": ["R1", "R2"],
+            "AREAS": [0.1, 0.1],
+        }
         parser._parse_vent_block(mech_params)
         assert len(parser.mechanical_vents) == 1
 

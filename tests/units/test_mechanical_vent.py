@@ -102,10 +102,12 @@ class TestMechanicalVent:
             pytest.param(["ROOM1", "ROOM2", "ROOM3"], id="too-many"),
         ],
     )
-    def test_init_invalid_comps_ids_length(self, comps_ids: list[str]):
+    def test_init_invalid_comps_ids_length(
+        self, make_mechanical_vent, comps_ids: list[str]
+    ):
         """Test that initialization fails with wrong number of compartments."""
         with pytest.raises(ValueError, match="exactly 2 compartment IDs"):
-            MechanicalVent(id="FAN1", comps_ids=comps_ids)
+            make_mechanical_vent(comps_ids=comps_ids)
 
     @pytest.mark.parametrize(
         ("field", "bad_value", "match"),
@@ -134,14 +136,12 @@ class TestMechanicalVent:
             ),
         ],
     )
-    def test_init_invalid_list_length(self, field: str, bad_value: list, match: str):
+    def test_init_invalid_list_length(
+        self, make_mechanical_vent, field: str, bad_value: list, match: str
+    ):
         """Test that initialization fails with wrong list length."""
         with pytest.raises(ValueError, match=match):
-            MechanicalVent(
-                id="FAN1",
-                comps_ids=["OUTSIDE", "ROOM1"],
-                **{field: bad_value},
-            )
+            make_mechanical_vent(**{field: bad_value})
 
     def test_sequence_params_accept_list_and_tuple(self):
         """Test that all pair parameters accept lists and tuples, stored as tuples."""
@@ -184,14 +184,10 @@ class TestMechanicalVent:
             pytest.param([100.0, -10.0], id="negative-second"),
         ],
     )
-    def test_init_negative_cutoffs(self, cutoffs: list[float]):
+    def test_init_negative_cutoffs(self, make_mechanical_vent, cutoffs: list[float]):
         """Test that initialization fails with negative cutoff values."""
         with pytest.raises(ValueError, match="cutoffs must be non-negative"):
-            MechanicalVent(
-                id="FAN1",
-                comps_ids=["OUTSIDE", "ROOM1"],
-                cutoffs=cutoffs,
-            )
+            make_mechanical_vent(cutoffs=cutoffs)
 
     @pytest.mark.parametrize(
         "cutoffs",
@@ -200,25 +196,25 @@ class TestMechanicalVent:
             pytest.param([200.0, 200.0], id="equal"),
         ],
     )
-    def test_init_invalid_cutoffs_order(self, cutoffs: list[float]):
+    def test_init_invalid_cutoffs_order(
+        self, make_mechanical_vent, cutoffs: list[float]
+    ):
         """Test that initialization fails unless the second cutoff is greater."""
         with pytest.raises(ValueError, match="Zero flow pressure must be greater"):
-            MechanicalVent(
-                id="FAN1",
-                comps_ids=["OUTSIDE", "ROOM1"],
-                cutoffs=cutoffs,
-            )
+            make_mechanical_vent(cutoffs=cutoffs)
 
     @pytest.mark.parametrize(
         "area",
         [
             pytest.param([-0.1, 0.1], id="negative-first"),
             pytest.param([0.1, -0.1], id="negative-second"),
+            pytest.param([0, 0.1], id="zero-first"),
+            pytest.param([0.1, 0], id="zero-second"),
         ],
     )
-    def test_init_negative_area(self, make_mechanical_vent, area: list[float]):
-        """Test that initialization fails with negative area values."""
-        with pytest.raises(ValueError, match="must be non-negative"):
+    def test_init_area_not_positive(self, make_mechanical_vent, area: list[float]):
+        """Test that initialization fails with negative or zero area values."""
+        with pytest.raises(ValueError, match=r"area\[[01]\]=.* must be positive"):
             make_mechanical_vent(area=area)
 
     def test_init_invalid_filter_efficiency(self, make_mechanical_vent):
@@ -432,14 +428,14 @@ class TestMechanicalVent:
         vent = MechanicalVent(
             id="FAN1",
             comps_ids=["OUTSIDE", "ROOM1"],
-            offsets=[0.0, 1.0],  # Required parameter
+            area=[0.1, 0.1],
         )
 
         # Check defaults are applied
-        assert vent.area == (0, 0)
         assert vent.heights == (0, 0)
         assert vent.orientations == ("VERTICAL", "VERTICAL")
         assert vent.cutoffs == (200, 300)
+        assert vent.offsets == (0, 0)
         assert vent.flow == 0
 
     def test_repr(self) -> None:
