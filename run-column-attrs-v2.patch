@@ -1,0 +1,192 @@
+diff --git a/src/pycfast/model.py b/src/pycfast/model.py
+index 41330ae..aac4823 100644
+--- a/src/pycfast/model.py
++++ b/src/pycfast/model.py
+@@ -16,6 +16,7 @@ import shutil
+ import subprocess
+ import warnings
+ from collections.abc import Generator, Iterator
++from itertools import islice
+ from pathlib import Path
+ from typing import TYPE_CHECKING, Any, cast
+ 
+@@ -158,6 +159,28 @@ def _get_stop_reason(output: str) -> str:
+     return ""
+ 
+ 
++def _read_csv_header(csv_file: str) -> list[list[str]]:
++    """Return the values of the first 4 lines, or ``[]`` if they cannot be read."""
++    try:
++        with open(csv_file, encoding="utf-8", errors="replace") as f:
++            return [[v.strip() for v in line.split(",")] for line in islice(f, 4)]
++    except OSError:
++        return []
++
++
++def _add_column_attrs(df: pd.DataFrame, suffix: str, header: list[list[str]]) -> None:
++    """Store the header lines that describe the columns in ``df.attrs``."""
++    if suffix == "zone":
++        labels = dict(zip(["unit"], header, strict=False))
++    else:
++        names = ["description", "element", "unit"]
++        labels = dict(zip(names, header[1:], strict=False))
++    for name, values in labels.items():
++        # CFAST does not quote names: a comma in one shifts the line
++        if len(values) == len(df.columns):
++            df.attrs[name] = dict(zip(df.columns, values, strict=True))
++
++
+ class _CFASTRunError(subprocess.CalledProcessError):
+     """CalledProcessError with the reason given by CFAST in its message."""
+ 
+@@ -435,6 +458,12 @@ class CFASTModel:
+             ``None`` if the corresponding CSV file is missing, empty, or could not be
+             parsed.
+ 
++            ``df.attrs["description"]``, ``df.attrs["element"]`` (name of the
++            compartment, vent, device or fire) and ``df.attrs["unit"]`` are
++            dictionaries keyed by column name. ``'zone'`` only has ``"unit"``, and
++            ``"element"`` is missing when a name contains a comma. pandas marks
++            ``attrs`` as experimental, and it is lost when exporting to CSV.
++
+         Raises
+         ------
+         subprocess.CalledProcessError:
+@@ -485,6 +514,8 @@ class CFASTModel:
+         >>> comp_data = results['compartments'] # doctest: +SKIP
+         >>> comp_data['ULT_1'].max() # doctest: +SKIP
+         np.float64(345.3)
++        >>> comp_data.attrs['unit']['ULT_1'] # doctest: +SKIP
++        'C'
+ 
+         """
+         # Other threads can run the same model, so self.file_name must not change
+@@ -608,12 +639,16 @@ class CFASTModel:
+                 try:
+                     read_args = {k: v for k, v in read_params.items() if v is not None}
+                     # CFAST splits longer rows over several lines
+-                    if len(pd.read_csv(csv_file, nrows=0).columns) > 16384:
++                    header = _read_csv_header(csv_file)
++                    if header and len(header[0]) > 16384:
+                         raise ValueError(
+                             "CFAST supports a maximum of 16384 columns, use "
+                             "fewer devices or vents"
+                         )
+                     df = pd.read_csv(csv_file, **read_args)  # type: ignore[call-overload]
++                    # attrs is experimental in pandas, results must not depend on it
++                    with contextlib.suppress(Exception):
++                        _add_column_attrs(df, suffix, header)
+                     dataframes[suffix] = df
+                 except pd.errors.EmptyDataError:
+                     warnings.warn(
+diff --git a/tests/units/test_model.py b/tests/units/test_model.py
+index d4a66de..d802d8d 100644
+--- a/tests/units/test_model.py
++++ b/tests/units/test_model.py
+@@ -7,6 +7,7 @@ import subprocess
+ import sys
+ import tempfile
+ import warnings
++from types import MappingProxyType
+ from unittest.mock import Mock, patch
+ 
+ import numpy as np
+@@ -916,6 +917,98 @@ class TestCFASTModel:
+         expected = pd.DataFrame({"Time": [0.0, 1.0], "NAME_1": [0.1, 0.3]})
+         pd.testing.assert_frame_equal(df, expected)
+ 
++    @pytest.mark.usefixtures("cfast_on_path")
++    @pytest.mark.parametrize(
++        ("suffix", "header", "expected"),
++        [
++            pytest.param(
++                "compartments",
++                "Time,ULT_1\nSimulation Time,Upper Layer Temperature\n"
++                "Time,Comp 1\ns,C\n",
++                {
++                    "description": {
++                        "Time": "Simulation Time",
++                        "ULT_1": "Upper Layer Temperature",
++                    },
++                    "element": {"Time": "Time", "ULT_1": "Comp 1"},
++                    "unit": {"Time": "s", "ULT_1": "C"},
++                },
++                id="normal",
++            ),
++            pytest.param(
++                "zone",
++                "s,C\nTime,ULT_1\n",
++                {"unit": {"Time": "s", "ULT_1": "C"}},
++                id="zone",
++            ),
++            pytest.param(
++                "compartments",
++                "Time,ULT_1\nSimulation Time,Upper Layer Temperature\n"
++                "Time,Salle 1, nord\ns,C\n",
++                {
++                    "description": {
++                        "Time": "Simulation Time",
++                        "ULT_1": "Upper Layer Temperature",
++                    },
++                    "unit": {"Time": "s", "ULT_1": "C"},
++                },
++                id="comma_in_name",
++            ),
++            pytest.param(
++                "vents",
++                "Time,WF_Outside_1_1\nSimulation Time,Opening Fraction\n"
++                "Time,WallVent_1\ns,\n",
++                {
++                    "description": {
++                        "Time": "Simulation Time",
++                        "WF_Outside_1_1": "Opening Fraction",
++                    },
++                    "element": {"Time": "Time", "WF_Outside_1_1": "WallVent_1"},
++                    "unit": {"Time": "s", "WF_Outside_1_1": ""},
++                },
++                id="empty_unit",
++            ),
++        ],
++    )
++    @patch("subprocess.run")
++    def test_run_column_attrs(
++        self, mock_subprocess, suffix, header, expected, tmp_path
++    ):
++        """The header lines of each CSV are stored in the attrs of its DataFrame."""
++        model = self.create_minimal_model()
++
++        def write_csv(*args, **kwargs):
++            (tmp_path / f"run_{suffix}.csv").write_text(header + " 0.0E+00, 0.1E+00\n")
++            return Mock(returncode=0, stdout="Normal exit from CFAST", stderr="")
++
++        mock_subprocess.side_effect = write_csv
++
++        with pytest.warns(RuntimeWarning, match="not found"):
++            df = model.run(file_name=str(tmp_path / "run.in"))[suffix]
++
++        assert df.attrs == expected
++        assert df.to_numpy().tolist() == [[0.0, 0.1]]
++
++    @pytest.mark.usefixtures("cfast_on_path")
++    @patch("subprocess.run")
++    def test_run_keeps_results_without_attrs(
++        self, mock_subprocess, tmp_path, monkeypatch
++    ):
++        """Results are returned even if pandas no longer accepts attrs."""
++        model = self.create_minimal_model()
++
++        def write_csv(*args, **kwargs):
++            (tmp_path / "run_zone.csv").write_text("s,C\nTime,ULT_1\n0.0,0.1\n")
++            return Mock(returncode=0, stdout="Normal exit from CFAST", stderr="")
++
++        mock_subprocess.side_effect = write_csv
++        monkeypatch.setattr(pd.DataFrame, "attrs", MappingProxyType({}))
++
++        with pytest.warns(RuntimeWarning, match="not found"):
++            df = model.run(file_name=str(tmp_path / "run.in"))["zone"]
++
++        assert df.to_numpy().tolist() == [[0.0, 0.1]]
++
+     @pytest.mark.usefixtures("cfast_on_path")
+     @pytest.mark.parametrize(("smokeview", "zone_expected"), [(0, False), (15, True)])
+     @patch("subprocess.run")
