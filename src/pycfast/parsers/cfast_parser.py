@@ -871,7 +871,7 @@ class CFASTParser:
             "fire_id": {"source": "FIRE_ID", "required": True, "type": str},
             "location": {"source": "LOCATION", "required": True, "type": list},
             "ignition_criterion": {"source": "IGNITION_CRITERION", "type": str},
-            "set_point": {"source": "SETPOINT", "type": str},
+            "set_point": {"source": "SETPOINT", "type": float},
             "device_id": {"source": "DEVC_ID", "type": str},
         }
 

@@ -911,6 +911,7 @@ class TestCFASTParser:
             "COMP_ID": "Room1",
             "FIRE_ID": "TestFire",
             "LOCATION": [2.5, 2.5],
+            "SETPOINT": 480,
         }
 
         parser._parse_fire_block(params)
@@ -921,6 +922,7 @@ class TestCFASTParser:
         assert instance["comp_id"] == "Room1"
         assert instance["fire_id"] == "TestFire"
         assert instance["location"] == [2.5, 2.5]
+        assert instance["set_point"] == 480
         assert parser._fire_data_rows["TestFire"] == []
 
     def test_parse_chemistry_block(self):
