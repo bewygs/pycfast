@@ -838,7 +838,7 @@ class CFASTParser:
                 "type": list,
                 "transform": self._normalize_comp_ids,
             },
-            "area": {"source": "AREAS", "default": [0, 0], "type": list},
+            "area": {"source": "AREAS", "required": True, "type": list},
             "heights": {"source": "HEIGHTS", "default": [0, 0], "type": list},
             "orientations": {
                 "source": "ORIENTATIONS",

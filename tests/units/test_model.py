@@ -89,6 +89,7 @@ class TestCFASTModel:
         mechanical_vent = MechanicalVent(
             id="FAN1",
             comps_ids=["OUTSIDE", "ROOM1"],
+            area=[0.1, 0.1],
             offsets=[0.0, 1.0],
         )
 
@@ -1803,7 +1804,9 @@ class TestCFASTModel:
         model = self.create_full_model()
         original_vent_count = len(model.mechanical_vents)
 
-        hvac = MechanicalVent(id="HVAC2", comps_ids=["ROOM1", "OUTSIDE"], flow=0.5)
+        hvac = MechanicalVent(
+            id="HVAC2", comps_ids=["ROOM1", "OUTSIDE"], area=[0.1, 0.1], flow=0.5
+        )
         updated_model = model.add(hvac)
 
         # Check that original model is unchanged
@@ -2451,7 +2454,10 @@ class TestCFASTModelValidateDependencies:
             pytest.param(
                 "mechanical_vents",
                 MechanicalVent(
-                    id="V1", comps_ids=["ROOM1", "UNKNOWN"], offsets=[0.0, 0.0]
+                    id="V1",
+                    comps_ids=["ROOM1", "UNKNOWN"],
+                    area=[0.1, 0.1],
+                    offsets=[0.0, 0.0],
                 ),
                 id="mechanical-vent",
             ),
@@ -2656,6 +2662,7 @@ class TestCFASTModelValidateDependencies:
                 MechanicalVent(
                     id="V1",
                     comps_ids=["ROOM1", "ROOM2"],
+                    area=[0.1, 0.1],
                     offsets=[0.0, 0.0],
                     open_close_criterion="TEMPERATURE",
                     set_point=70.0,

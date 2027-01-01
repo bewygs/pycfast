@@ -53,8 +53,8 @@ class MechanicalVent(CFASTComponent):
         Pair containing the compartment from which the fan flow originates (first)
         and the compartment to which the fan flow terminates (second).
     area : tuple[float, float]
-        Cross-sectional area of the opening for each compartment connection.
-        Default units: m², default value: (0, 0) m².
+        Cross-sectional area of the opening for each compartment connection. Both
+        values must be positive. Default units: m².
     heights : tuple[float, float]
         Height of the midpoint of the duct opening above the floor for each
         compartment connection. Default units: m, default value: (0, 0) m.
@@ -151,7 +151,7 @@ class MechanicalVent(CFASTComponent):
         self,
         id: str,
         comps_ids: tuple[str, str],  # (compartment_from, compartment_to) or "OUTSIDE"
-        area: tuple[float, float] | None = None,  # (area_from, area_to) in m²
+        area: tuple[float, float],  # (area_from, area_to) in m²
         heights: tuple[float, float] | None = None,  # (height_from, height_to) in m
         orientations: tuple[str, str]
         | None = None,  # ("HORIZONTAL" or "VERTICAL", "HORIZONTAL" or "VERTICAL")
@@ -170,8 +170,6 @@ class MechanicalVent(CFASTComponent):
         pre_fraction: float | None = 1,
         post_fraction: float | None = 1,
     ):
-        if area is None:
-            area = (0, 0)
         if heights is None:
             heights = (0, 0)
         if orientations is None:
@@ -324,9 +322,9 @@ class MechanicalVent(CFASTComponent):
             )
 
         for i, a in enumerate(self.area):
-            if a < 0:
+            if a <= 0:
                 raise ValueError(
-                    f"MechanicalVent '{self.id}': area[{i}]={a} must be non-negative."
+                    f"MechanicalVent '{self.id}': area[{i}]={a} must be positive."
                 )
 
         if (
