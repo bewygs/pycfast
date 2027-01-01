@@ -129,7 +129,7 @@ Check out the [examples](https://pycfast.org/stable/examples.html) for more usag
 PyCFAST requires **Python 3.11 or later** *and* a working installation of **[CFAST](https://pages.nist.gov/cfast/) itself**. It is tested against the [verification](https://github.com/bewygs/pycfast/tree/main/tests/verification_tests) and [validation](https://github.com/bewygs/pycfast/tree/main/tests/validation_tests) input files of CFAST **7.7.4** to **7.7.7**. Running them through PyCFAST gives the same results as running them directly in CFAST. These tests check PyCFAST itself, not CFAST's fire physics. Versions below **7.7.4** might work but are not guaranteed to be fully compatible.
 
 | PyCFAST | CFAST 7.7.0–7.7.3 | CFAST 7.7.4–7.7.7 | CFAST 8 |
-|---|---|---|---|
+|---|:---:|:---:|:---:|
 | 0.2.2 | ✅ | ✅ | ❌ |
 | 0.3.x | ❌ | ✅ | ⚠️ (beta) |
 | 0.4.x (planned) | ❌ | ✅ | ⚠️ (beta) |

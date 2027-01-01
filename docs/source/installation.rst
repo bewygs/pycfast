@@ -8,6 +8,7 @@ not CFAST's fire physics. Versions below **7.7.4** might work but are not guaran
 
 .. list-table:: Compatibility between PyCFAST and CFAST versions
    :header-rows: 1
+   :class: text-center
 
    * - PyCFAST
      - CFAST 7.7.0–7.7.3
