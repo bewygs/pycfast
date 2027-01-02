@@ -167,6 +167,7 @@ class CFASTParser:
         -------
         CFASTModel
             CFASTModel object with all components parsed from the file, including:
+
             - Simulation environment settings
             - Material properties
             - Compartment definitions

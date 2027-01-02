@@ -38,7 +38,8 @@ class CeilingFloorVent(CFASTComponent):
     area : float
         Cross-sectional area of the vent opening. Default units: m², default value: 0 m².
     type : str, optional
-        Type of ceiling/floor vent. Options: "FLOOR" or "CEILING".
+        Type of ceiling/floor vent. Options: "FLOOR" or "CEILING". It has no effect,
+        only the order of ``comps_ids`` matters.
     shape : str, optional
         The shape factor changes the calculation of the effective diameter of the vent and
         flow coefficients for flow through the vent. Options: "ROUND" or "SQUARE".

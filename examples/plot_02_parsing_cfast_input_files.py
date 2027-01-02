@@ -3,34 +3,34 @@
 02 Parsing Existing CFAST Input Files
 =====================================
 
-Load an existing CFAST input file (``.in``), change it and save it under a new name. This is
-the way to start from a model made with CEdit or written by hand, without writing it again in
-Python.
+Load an existing CFAST input file (``.in``), change it and run it again. This is the way to
+start from a model made with CEdit or written by hand, without writing it again in Python.
+Here, a fire starts in the kitchen of an apartment, and we add a sprinkler.
 
-Requires: pycfast
+Requires: pycfast, matplotlib
 """
 
-# sphinx_gallery_thumbnail_path = '_static/images/smokeview-prisme-door.png'
+# sphinx_gallery_thumbnail_path = '_static/images/smokeview-apartment.png'
+import glob
 import os
 
-from pycfast import Compartment, WallVent
+import matplotlib.pyplot as plt
+
+from pycfast import Device
 from pycfast.parsers import parse_cfast_file
 
 # %%
 # Parse the Input File
 # --------------------
-# The file we will parse is :ref:`PRS_D1.in <input-prs-d1>`, one of the CFAST validation cases
-# [1]_. It reproduces a fire test in two rooms connected by a door.
+# The file we will parse is :ref:`apartment.in <input-apartment>`. It describes a kitchen, a
+# hallway and a bedroom, with a fire that reaches 250 kW in the kitchen.
+#
 # :func:`~pycfast.parsers.parse_cfast_file` reads this text file and turns it into a
-# :class:`~pycfast.CFASTModel`, a Python object that you can inspect, modify and run. With
-# ``output_path``, the new model has its own file name, so the original file is never
+# :class:`~pycfast.CFASTModel`, a Python object that you can inspect, modify and run. The new
+# model has its own file name, ``apartment_parsed.in``, so the original file is never
 # overwritten.
 
-model = parse_cfast_file(file_path="data/PRS_D1.in", output_path="parsed_PRS_D1.in")
-
-model.save()
-
-model.view_cfast_input_file()
+model = parse_cfast_file("data/apartment.in")
 
 # %%
 # Inspect the Model
@@ -41,91 +41,111 @@ model.view_cfast_input_file()
 model.summary()
 
 # %%
-# This Smokeview image shows the gas temperature about 6 minutes after ignition, when the
-# smoke is the hottest. The fire is in the first room, and the smoke reaches the second one
-# through the door.
+# Run the Model
+# -------------
+# :meth:`~pycfast.CFASTModel.run` starts CFAST and returns the results as pandas DataFrames.
+
+results = model.run()
+
+# %%
+# CFAST also writes a ``.smv`` file, which you can open with Smokeview to see the results. This
+# image shows the gas temperature after 7 minutes. The hot smoke goes through the hallway and
+# fills the bedroom.
 #
-# .. image:: /_static/images/smokeview-prisme-door.png
-#    :alt: The two rooms in Smokeview, with the fire in the first one and an open door
+# .. image:: /_static/images/smokeview-apartment.png
+#    :alt: Three rooms in a row in Smokeview, with the fire in the kitchen and hot smoke in the
+#       hallway and in the bedroom
 #    :width: 800px
 
 # %%
-# Change the Model
-# ----------------
-# The ``update_*`` methods change a component, and :meth:`~pycfast.CFASTModel.add` adds
-# a new one. Both return a new model and leave the original one unchanged. Here, we change
-# the title and add a third room, with the same size and the same walls as the second one. A
-# second door connects them.
-
-second_room = model.compartments[1]
-
-third_room = Compartment(
-    id="Comp 3",
-    width=second_room.width,
-    depth=second_room.depth,
-    height=second_room.height,
-    ceiling_mat_id=second_room.ceiling_mat_id,
-    ceiling_thickness=second_room.ceiling_thickness,
-    wall_mat_id=second_room.wall_mat_id,
-    wall_thickness=second_room.wall_thickness,
-    floor_mat_id=second_room.floor_mat_id,
-    floor_thickness=second_room.floor_thickness,
-    origin_x=second_room.origin_x + second_room.width,
-)
-second_door = WallVent(
-    id="Second door",
-    comps_ids=("Comp 2", "Comp 3"),
-    bottom=0,
-    height=2.15,
-    width=0.72,
-    face="RIGHT",
-    offset=2.64,
-)
-
-updated_model = (
-    model.update_simulation_params(title="PRISME door with a third room")
-    .add(third_room)
-    .add(second_door)
-)
-
-print(f"Original model: {len(model.compartments)} rooms")
-print(f"New model: {len(updated_model.compartments)} rooms")
-
-# %%
-# Save the New Model
-# ------------------
-# The new file is a regular CFAST input file. It can be opened with CEdit, or run with
-# CFAST or with :meth:`~pycfast.CFASTModel.run`.
-
-updated_model.save(file_name="modified_PRS_D1.in")
-
-updated_model.view_cfast_input_file()
-
-# %%
-# CFAST writes a ``.smv`` file when it runs the model. By opening it with Smokeview, you can
-# visualize the results. Here is the new model at the same time as before.
+# Add a Sprinkler
+# ---------------
+# :meth:`~pycfast.CFASTModel.add` adds a component. The ``update_*`` methods change an existing
+# one. They all return a new model and leave the original one unchanged.
 #
-# .. image:: /_static/images/smokeview-prisme-third-room.png
-#    :alt: The three rooms in Smokeview, with the fire in the first one and two open doors
+# The sprinkler is below the ceiling of the kitchen and opens when it heats up to 68 °C. The
+# response time index (RTI) sets how fast it heats up. The spray density is the flow of water per
+# unit of floor area.
+
+sprinkler = Device.create_sprinkler(
+    id="Sprinkler",
+    comp_id="Kitchen",
+    location=(2.7, 1.2, 2.375),  # m
+    setpoint=68,  # °C
+    rti=55,  # (m·s)^0.5
+    spray_density=7e-5,  # m/s (4.2 mm/min)
+)
+
+sprinkler_model = model.add(sprinkler)
+
+sprinkler_results = sprinkler_model.run(file_name="apartment_sprinkler.in")
+
+# %%
+# Now the model with the sprinkler. The fire is smaller and the whole apartment is cooler.
+#
+# .. image:: /_static/images/smokeview-apartment-sprinkler.png
+#    :alt: The same three rooms with a sprinkler in the kitchen, a smaller fire and cooler smoke
 #    :width: 800px
+
+# %%
+# Compare the Results
+# -------------------
+# CFAST splits each room into two layers, hot smoke above clearer air. ``ULT_1`` is the
+# temperature of the upper layer in the first room, the kitchen. ``SENSACT_1`` becomes 1 when the
+# sprinkler opens.
+
+devices = sprinkler_results["devices"]
+opening_time = devices["Time"][devices["SENSACT_1"] == 1].iloc[0] / 60
+
+fig, ax = plt.subplots(figsize=(9, 4), layout="constrained")
+
+for run, label, color in [
+    (results, "Without sprinkler", "#C2410C"),
+    (sprinkler_results, "With a sprinkler", "#0B3354"),
+]:
+    time = run["compartments"]["Time"] / 60
+    temperature = run["compartments"]["ULT_1"]
+    ax.plot(time, temperature, color=color, linewidth=2.5)
+    ax.annotate(
+        label,
+        (time.iloc[-1], temperature.iloc[-1]),
+        xytext=(8, 0),
+        textcoords="offset points",
+        va="center",
+        color=color,
+        fontsize=12,
+        annotation_clip=False,
+    )
+
+ax.axvline(opening_time, color="black", linewidth=1, linestyle="--")
+ax.text(opening_time + 0.1, 275, "Sprinkler opens")
+ax.set(
+    xlabel="Time (min)",
+    ylabel="Upper layer temperature (°C)",
+    title="Smoke temperature in the kitchen",
+    xlim=(0, time.iloc[-1]),
+    ylim=(0, 300),
+)
+ax.grid(alpha=0.3)
+
+plt.show()
+
+# %%
+# The sprinkler opens after 80 s, when the fire is still small. After 7 minutes, the upper layer
+# is at 68 °C instead of 248 °C.
+
+# %%
+# View the New Input File
+# -----------------------
+# :meth:`~pycfast.CFASTModel.view_cfast_input_file` shows the input file of the new model. The
+# sprinkler is the ``&DEVC`` line near the end.
+
+sprinkler_model.view_cfast_input_file()
 
 # %%
 # Clean Up
 # --------
 # We remove the files written by this example.
 
-files_to_remove = ["parsed_PRS_D1.in", "modified_PRS_D1.in"]
-
-for file_path in files_to_remove:
-    if os.path.exists(file_path):
-        os.remove(file_path)
-        print(f"Removed {file_path}")
-
-print("\nCleanup completed!")
-
-# %%
-# References
-# ----------
-# .. [1] R. D. Peacock, G. P. Forney, P. A. Reneke, "CFAST - Consolidated Fire and Smoke
-#    Transport (Version 7), Volume 3: Verification and Validation Guide," NIST Technical
-#    Note 1889v3, https://doi.org/10.6028/NIST.TN.1889v3
+for file_path in glob.glob("apartment_*"):
+    os.remove(file_path)

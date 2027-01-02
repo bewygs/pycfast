@@ -62,8 +62,9 @@ class FireDefinition(CFASTComponent):
         assumed to be hydrocarbon fuels that contain at least carbon and hydrogen.
         Default value: 4.
     nitrogen : float
-        The number of nitrogen atoms in the fuel molecule. All of the specified nitrogen
-        is assumed to completely react to form HCN. Default value: 0.
+        The number of nitrogen atoms in the fuel molecule. HCN is only produced when
+        ``HCN_YIELD`` in ``data_table`` is above 0, up to the nitrogen in the fuel (the
+        CFAST guide says that all the nitrogen forms HCN). Default value: 0.
     oxygen : float
         The number of oxygen atoms in the fuel molecule. Default value: 0.
     heat_of_combustion : float
@@ -72,7 +73,7 @@ class FireDefinition(CFASTComponent):
     radiative_fraction : float
         The fraction of the combustion energy that is emitted in the form of thermal
         radiation. Default units: none, default value: 0.35.
-    data_table : list[list[float]], dict, np.ndarray, or pd.DataFrame, optional
+    data_table : list[list[float]], dict, numpy.ndarray, or pandas.DataFrame, optional
         Time-dependent fire properties with columns for TIME, HRR, HEIGHT, AREA,
         CO_YIELD, SOOT_YIELD, HCN_YIELD, HCL_YIELD, TRACE_YIELD. Properties are linearly
         interpolated between specified points. Defaults to ``DEFAULT_DATA_TABLE``
@@ -89,7 +90,7 @@ class FireDefinition(CFASTComponent):
            * - 0
              - ``TIME``
              - s
-             - Simulation time
+             - Time from ignition
            * - 1
              - ``HRR``
              - kW
@@ -322,13 +323,13 @@ class FireDefinition(CFASTComponent):
         Examples
         --------
         >>> defn = FireDefinition(
-        ...     fire_id="WOOD",
+        ...     fire_id="METHANE",
         ...     data_table=[[0, 1000, 0.5, 1.0, 0.01, 0.01, 0, 0, 0]],
         ... )
         >>> print(defn.to_input_string())
-        &CHEM ID = 'WOOD' CARBON = 1 CHLORINE = 0 HYDROGEN = 4 NITROGEN = 0 OXYGEN = 0 HEAT_OF_COMBUSTION = 50000 RADIATIVE_FRACTION = 0.35 /
-        &TABL ID = 'WOOD' LABELS = 'TIME', 'HRR', 'HEIGHT', 'AREA', 'CO_YIELD', 'SOOT_YIELD', 'HCN_YIELD', 'HCL_YIELD', 'TRACE_YIELD' /
-        &TABL ID = 'WOOD' DATA = 0.0, 1000.0, 0.5, 1.0, 0.01, 0.01, 0.0, 0.0, 0.0 /
+        &CHEM ID = 'METHANE' CARBON = 1 CHLORINE = 0 HYDROGEN = 4 NITROGEN = 0 OXYGEN = 0 HEAT_OF_COMBUSTION = 50000 RADIATIVE_FRACTION = 0.35 /
+        &TABL ID = 'METHANE' LABELS = 'TIME', 'HRR', 'HEIGHT', 'AREA', 'CO_YIELD', 'SOOT_YIELD', 'HCN_YIELD', 'HCL_YIELD', 'TRACE_YIELD' /
+        &TABL ID = 'METHANE' DATA = 0.0, 1000.0, 0.5, 1.0, 0.01, 0.01, 0.0, 0.0, 0.0 /
         """
         # &CHEM record
         input_str = (
@@ -370,13 +371,13 @@ class FireDefinition(CFASTComponent):
 
         Returns
         -------
-        pd.DataFrame
+        :class:`pandas.DataFrame`
             DataFrame with columns matching :attr:`LABELS`.
 
         Examples
         --------
         >>> defn = FireDefinition(
-        ...     fire_id="WOOD",
+        ...     fire_id="METHANE",
         ...     data_table=[[0, 1000, 0.5, 1.0, 0.01, 0.01, 0, 0, 0]],
         ... )
         >>> df = defn.to_dataframe()
@@ -574,8 +575,7 @@ class Fire(CFASTComponent):
     be associated with more than one fire instance in a simulation if desired. The
     combustion model is defined by a one-step reaction where burning fuels in CFAST
     are assumed to be hydrocarbon fuels that contain at least carbon and hydrogen and
-    optionally oxygen, nitrogen, and chlorine. All of the specified nitrogen and chlorine
-    is assumed to completely react to form HCN and HCl. Fire properties are linearly
+    optionally oxygen, nitrogen, and chlorine. Fire properties are linearly
     interpolated between specified time points. If the simulation time is longer than
     the total duration of the fire, the final values specified for the fire are
     continued until the end of the simulation.
@@ -619,8 +619,9 @@ class Fire(CFASTComponent):
         assumed to be hydrocarbon fuels that contain at least carbon and hydrogen.
         Default value: 4.
     nitrogen : float
-        The number of nitrogen atoms in the fuel molecule. All of the specified nitrogen
-        is assumed to completely react to form HCN. Default value: 0.
+        The number of nitrogen atoms in the fuel molecule. HCN is only produced when
+        ``HCN_YIELD`` in ``data_table`` is above 0, up to the nitrogen in the fuel (the
+        CFAST guide says that all the nitrogen forms HCN). Default value: 0.
     oxygen : float
         The number of oxygen atoms in the fuel molecule. Default value: 0.
     heat_of_combustion : float
@@ -629,7 +630,7 @@ class Fire(CFASTComponent):
     radiative_fraction : float
         The fraction of the combustion energy that is emitted in the form of thermal
         radiation. Default units: none, default value: 0.35.
-    data_table : list[list[float]], dict, np.ndarray, or pd.DataFrame, optional
+    data_table : list[list[float]], dict, numpy.ndarray, or pandas.DataFrame, optional
         Time-dependent fire properties with columns for TIME, HRR, HEIGHT, AREA,
         CO_YIELD, SOOT_YIELD, HCN_YIELD, HCL_YIELD, TRACE_YIELD. Properties are linearly
         interpolated between specified points. Defaults to ``DEFAULT_DATA_TABLE``
@@ -646,7 +647,7 @@ class Fire(CFASTComponent):
            * - 0
              - ``TIME``
              - s
-             - Simulation time
+             - Time from ignition
            * - 1
              - ``HRR``
              - kW
@@ -695,17 +696,17 @@ class Fire(CFASTComponent):
     Create a simple growing fire:
 
     >>> fire_data = [
-    ...     [0, 0, 0.5, 0.1, 0.01, 0.01, 0, 0, 0],      # t=0s, no heat release
-    ...     [60, 100, 0.5, 0.5, 0.01, 0.01, 0, 0, 0],   # t=60s, 100 kW
-    ...     [300, 500, 0.5, 1.0, 0.01, 0.01, 0, 0, 0]   # t=300s, 500 kW peak
+    ...     [0, 0, 0.5, 0.1, 0.01, 0.131, 0, 0, 0],      # t=0s, no heat release
+    ...     [60, 100, 0.5, 0.5, 0.01, 0.131, 0, 0, 0],   # t=60s, 100 kW
+    ...     [300, 500, 0.5, 1.0, 0.01, 0.131, 0, 0, 0]   # t=300s, 500 kW peak
     ... ]
     >>> fire = Fire(
     ...     id="FIRE1",
     ...     comp_id="ROOM1",
     ...     fire_id="POLYURETHANE",
     ...     location=[2.0, 2.0],
-    ...     carbon=27, hydrogen=36, oxygen=2, nitrogen=2, chlorine=0,
-    ...     heat_of_combustion=23600,
+    ...     carbon=25, hydrogen=42, oxygen=6, nitrogen=2, chlorine=0,
+    ...     heat_of_combustion=26200,
     ...     radiative_fraction=0.35,
     ...     data_table=fire_data
     ... )
@@ -718,7 +719,7 @@ class Fire(CFASTComponent):
     ...     "HEIGHT": 0.5,
     ...     "AREA": [0.1, 0.5, 1.0],
     ...     "CO_YIELD": 0.01,
-    ...     "SOOT_YIELD": 0.01,
+    ...     "SOOT_YIELD": 0.131,
     ...     "HCN_YIELD": 0,
     ...     "HCL_YIELD": 0,
     ...     "TRACE_YIELD": 0,
@@ -728,8 +729,8 @@ class Fire(CFASTComponent):
     ...     comp_id="ROOM1",
     ...     fire_id="POLYURETHANE",
     ...     location=[2.0, 2.0],
-    ...     carbon=27, hydrogen=36, oxygen=2, nitrogen=2, chlorine=0,
-    ...     heat_of_combustion=23600,
+    ...     carbon=25, hydrogen=42, oxygen=6, nitrogen=2, chlorine=0,
+    ...     heat_of_combustion=26200,
     ...     radiative_fraction=0.35,
     ...     data_table=fire_data_dict
     ... )
@@ -743,7 +744,7 @@ class Fire(CFASTComponent):
     ...     "HEIGHT": [0.5, 0.5, 0.5],
     ...     "AREA": [0.1, 0.5, 1.0],
     ...     "CO_YIELD": [0.01, 0.01, 0.01],
-    ...     "SOOT_YIELD": [0.01, 0.01, 0.01],
+    ...     "SOOT_YIELD": [0.131, 0.131, 0.131],
     ...     "HCN_YIELD": [0, 0, 0],
     ...     "HCL_YIELD": [0, 0, 0],
     ...     "TRACE_YIELD": [0, 0, 0],
@@ -753,8 +754,8 @@ class Fire(CFASTComponent):
     ...     comp_id="ROOM1",
     ...     fire_id="POLYURETHANE",
     ...     location=[2.0, 2.0],
-    ...     carbon=27, hydrogen=36, oxygen=2, nitrogen=2, chlorine=0,
-    ...     heat_of_combustion=23600,
+    ...     carbon=25, hydrogen=42, oxygen=6, nitrogen=2, chlorine=0,
+    ...     heat_of_combustion=26200,
     ...     radiative_fraction=0.35,
     ...     data_table=fire_data_df
     ... )
@@ -1034,9 +1035,9 @@ class Fire(CFASTComponent):
 
         Examples
         --------
-        >>> fire = Fire(id="FIRE1", comp_id="ROOM1", fire_id="WOOD", location=[1.0, 1.0])
+        >>> fire = Fire(id="FIRE1", comp_id="ROOM1", fire_id="METHANE", location=[1.0, 1.0])
         >>> print(fire.to_instance_string())
-        &FIRE ID = 'FIRE1' COMP_ID = 'ROOM1' FIRE_ID = 'WOOD' LOCATION = 1.0, 1.0 /
+        &FIRE ID = 'FIRE1' COMP_ID = 'ROOM1' FIRE_ID = 'METHANE' LOCATION = 1.0, 1.0 /
         """
         fire_rec = NamelistRecord("FIRE")
         fire_rec.add_field("ID", self.id)
@@ -1076,15 +1077,15 @@ class Fire(CFASTComponent):
         >>> fire = Fire(
         ...     id="FIRE1",
         ...     comp_id="ROOM1",
-        ...     fire_id="WOOD",
+        ...     fire_id="METHANE",
         ...     location=[1.0, 1.0],
         ...     data_table=[[0, 1000, 0.5, 1.0, 0.01, 0.01, 0, 0, 0]]
         ... )
         >>> print(fire.to_input_string())
-        &FIRE ID = 'FIRE1' COMP_ID = 'ROOM1' FIRE_ID = 'WOOD' LOCATION = 1.0, 1.0 /
-        &CHEM ID = 'WOOD' CARBON = 1 CHLORINE = 0 HYDROGEN = 4 NITROGEN = 0 OXYGEN = 0 HEAT_OF_COMBUSTION = 50000 RADIATIVE_FRACTION = 0.35 /
-        &TABL ID = 'WOOD' LABELS = 'TIME', 'HRR', 'HEIGHT', 'AREA', 'CO_YIELD', 'SOOT_YIELD', 'HCN_YIELD', 'HCL_YIELD', 'TRACE_YIELD' /
-        &TABL ID = 'WOOD' DATA = 0.0, 1000.0, 0.5, 1.0, 0.01, 0.01, 0.0, 0.0, 0.0 /
+        &FIRE ID = 'FIRE1' COMP_ID = 'ROOM1' FIRE_ID = 'METHANE' LOCATION = 1.0, 1.0 /
+        &CHEM ID = 'METHANE' CARBON = 1 CHLORINE = 0 HYDROGEN = 4 NITROGEN = 0 OXYGEN = 0 HEAT_OF_COMBUSTION = 50000 RADIATIVE_FRACTION = 0.35 /
+        &TABL ID = 'METHANE' LABELS = 'TIME', 'HRR', 'HEIGHT', 'AREA', 'CO_YIELD', 'SOOT_YIELD', 'HCN_YIELD', 'HCL_YIELD', 'TRACE_YIELD' /
+        &TABL ID = 'METHANE' DATA = 0.0, 1000.0, 0.5, 1.0, 0.01, 0.01, 0.0, 0.0, 0.0 /
         """
         return self.to_instance_string() + self._definition.to_input_string()
 
@@ -1094,7 +1095,7 @@ class Fire(CFASTComponent):
 
         Returns
         -------
-        pd.DataFrame
+        :class:`pandas.DataFrame`
             DataFrame with columns matching LABELS for easy analysis and plotting.
 
         Examples
@@ -1102,7 +1103,7 @@ class Fire(CFASTComponent):
         >>> fire = Fire(
         ...     id="FIRE1",
         ...     comp_id="ROOM1",
-        ...     fire_id="WOOD",
+        ...     fire_id="METHANE",
         ...     location=[1.0, 1.0],
         ...     data_table=[[0, 1000, 0.5, 1.0, 0.01, 0.01, 0, 0, 0]]
         ... )

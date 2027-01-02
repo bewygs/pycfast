@@ -7,6 +7,19 @@ The examples start from these CFAST input files. Put the file in a folder named 
 
    These files are simple cases that show how to use PyCFAST. Do not use them as they are for a real study.
 
+.. _input-apartment:
+
+:download:`apartment.in <../../examples/data/apartment.in>`
+    A fire of 250 kW starts in the kitchen of an apartment, connected to the bedroom by a hallway. The rooms and
+    materials come from a `typical apartment <https://doi.org/10.1016/j.engappai.2022.105258>`__, without its living
+    room and bathroom. The gas burner comes from a
+    `CFAST validation case <https://github.com/firemodels/cfast/blob/master/Validation/UL_NIJ_Houses/Single_Story_Gas_1.in>`__.
+
+    .. dropdown:: Show the file
+
+       .. literalinclude:: ../../examples/data/apartment.in
+          :language: text
+
 .. _input-prs-d1:
 
 :download:`PRS_D1.in <../../examples/data/PRS_D1.in>`

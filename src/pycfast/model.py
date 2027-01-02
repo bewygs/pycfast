@@ -653,6 +653,7 @@ class CFASTModel:
         ----------
         fire : int | str | None, optional
             Fire identifier. Can be:
+
             - int: Fire index (0-based)
             - str: "fire_id" or "id" (yes it's different)
             - None: Updates first fire (index 0)
@@ -731,6 +732,7 @@ class CFASTModel:
         ----------
         compartment : int | str | None, optional
             Compartment identifier. Can be:
+
             - int: Compartment index (0-based)
             - str: Compartment id
             - None: Updates first compartment (index 0)
@@ -771,6 +773,7 @@ class CFASTModel:
         ----------
         material : int | str | None, optional
             Material identifier. Can be:
+
             - int: Material index (0-based)
             - str: Material id
             - None: Updates first material (index 0)
@@ -806,6 +809,7 @@ class CFASTModel:
         ----------
         vent : int | str | None, optional
             Wall vent identifier. Can be:
+
             - int: Vent index (0-based)
             - str: Vent id
             - None: Updates first vent (index 0)
@@ -840,6 +844,7 @@ class CFASTModel:
         ----------
         vent : int | str | None, optional
             Ceiling/floor vent identifier. Can be:
+
             - int: Vent index (0-based)
             - str: Vent id
             - None: Updates first vent (index 0)
@@ -873,6 +878,7 @@ class CFASTModel:
         ----------
         vent : int | str | None, optional
             Mechanical vent identifier. Can be:
+
             - int: Vent index (0-based)
             - str: Vent id
             - None: Updates first vent (index 0)
@@ -906,6 +912,7 @@ class CFASTModel:
         ----------
         device : int | str | None, optional
             Device identifier. Can be:
+
             - int: Device index (0-based)
             - str: Device id
             - None: Updates first device (index 0)
@@ -939,6 +946,7 @@ class CFASTModel:
         ----------
         connection : int | None, optional
             Surface connection identifier. Can be:
+
             - int: Connection index (0-based)
             - None: Updates first connection (index 0)
         **kwargs : Any
@@ -971,6 +979,7 @@ class CFASTModel:
         ----------
         visualization : int | None, optional
             Visualization identifier. Can be:
+
             - int: Visualization index (0-based)
             - None: Updates first visualization (index 0)
         **kwargs : Any
@@ -1019,7 +1028,7 @@ class CFASTModel:
         --------
         Add a fire:
 
-        >>> new_fire = Fire(id="FIRE2", comp_id="ROOM1", fire_id="POLYURETHANE", location=[2.0, 2.0])
+        >>> new_fire = Fire(id="FIRE2", comp_id="ROOM1", fire_id="METHANE", location=[2.0, 2.0])
         >>> updated_model = model.add(new_fire)
 
         Add a compartment:

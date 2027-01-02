@@ -11,6 +11,7 @@ A Smokeview window opens for a few seconds each time. The video also needs ffmpe
 import os
 import re
 import runpy
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -26,6 +27,20 @@ DOCS = Path(__file__).resolve().parent
 EXAMPLES = DOCS.parent / "examples"
 IMAGES = DOCS / "source" / "_static" / "images"
 TIMEOUT = 90  # s
+APARTMENT_VIEW = {
+    "temperature_slice": ("Y", 1.8),
+    "max_temperature": 150,
+    "labels": {
+        "Kitchen": (1.3, 0.6, -0.3),
+        "Hallway": (5, 1.2, -0.3),
+        "Bedroom": (9.6, 0, -0.3),
+    },
+    "elevation": 15.0,
+    "eye_y": -1.35,
+    "center_z": 0.2,
+    "detector_size": 6.0,
+    "simple_vents": True,
+}
 PNG_END = b"IEND\xaeB`\x82"
 
 # Zone data are only used for the flows through the vents: planes and fires are hidden
@@ -76,6 +91,39 @@ VIEWPOINT5
 """
 
 
+def vent_frames(model):
+    """Return the settings that draw a grey frame around each wall vent.
+
+    Smokeview always draws the vents of CFAST in magenta.
+    """
+    rooms = {room.id: room for room in model.compartments}
+    settings = ""
+    for vent in model.wall_vents:
+        room = rooms[vent.comps_ids[0]]
+        x, y, z = room.origin_x, room.origin_y, room.origin_z + vent.bottom
+        if vent.face in ("LEFT", "RIGHT"):
+            direction = 2
+            x += room.width if vent.face == "RIGHT" else 0
+            y += vent.offset
+            far_corner = (x, y + vent.width, z)
+        else:
+            direction = 1
+            x += vent.offset
+            y += room.depth if vent.face == "REAR" else 0
+            far_corner = (x + vent.width, y, z)
+
+        for corner, length, side in [
+            ((x, y, z), vent.width, direction),
+            ((x, y, z + vent.height), vent.width, direction),
+            ((x, y, z), vent.height, 3),
+            (far_corner, vent.height, 3),
+        ]:
+            position = " ".join(str(value) for value in corner)
+            settings += f"TICKS\n {position} {position} 1\n"
+            settings += f" {length} {side} 0.35 0.35 0.35 3.0\n"
+    return settings
+
+
 def render(
     smokeview,
     model,
@@ -90,14 +138,18 @@ def render(
     eye_y=-1.6,
     center_z=0.3,
     detector_size=0.0,
+    simple_vents=False,
     video_step=None,
+    frames_dir=None,
 ):
     """Run the model and save a Smokeview image of the gas temperature.
 
     ``temperature_slice`` is a plane and a position in m, and ``time_shown`` is in s.
     ``labels`` gives the position of each text, and ``line`` the x, z and length
-    of a black line that starts at the front wall.
-    With ``video_step``, in s, the whole simulation is also saved as a video.
+    of a black line that starts at the front wall. With ``simple_vents``, the vents are thin
+    grey frames, without their flows.
+    With ``video_step``, in s, the whole simulation is also saved as a video, or only as
+    images in ``frames_dir`` when it is given.
     """
     plane, position = temperature_slice
     # Smokeview can only show the times written by CFAST
@@ -121,12 +173,16 @@ def render(
         # One tick from the front wall, then its length, direction (y), color and width
         settings += f"TICKS\n {x} 0.0 {z} {x} {length} {z} 1\n {length} 2 0 0 0 9.0\n"
 
+    if simple_vents:
+        settings += "SHOWVENTS\n 0\n" + vent_frames(model)
+
     with tempfile.TemporaryDirectory() as tmp:
         run_dir = Path(tmp)
         model.run(file_name=str(run_dir / "case.in"))
         smv = (run_dir / "case.smv").read_text()
         slices = re.findall(r"^ (\S+\.sf)\n Temperature", smv, re.MULTILINE)
-        load = "".join(f"LOADFILE\n {file}\n" for file in ["case_zone.csv", *slices])
+        files = slices if simple_vents else ["case_zone.csv", *slices]
+        load = "".join(f"LOADFILE\n {file}\n" for file in files)
         view = "SETVIEWPOINT\n example\n"
         script = f"RENDERDIR\n .\n{view}{load}SETTIMEVAL\n {time_shown}\n{view}"
         script += "RENDERONCE\n image\n"
@@ -158,6 +214,11 @@ def render(
             process.kill()
             process.wait()
 
+        if frames_dir:
+            for frame in run_dir.glob("frame_*.png"):
+                shutil.copy(frame, frames_dir)
+            return
+
         (IMAGES / f"{name}.png").write_bytes((run_dir / "image.png").read_bytes())
         print(f"{name}.png written")
         if video_step:
@@ -185,34 +246,12 @@ def render_all(smokeview):
         center_z=0.5,
         video_step=10,
     )
-    render(
-        smokeview,
-        parse_cfast_file("data/PRS_D1.in"),
-        "smokeview-prisme-door",
-        time_shown=370,
-        temperature_slice=("Y", 3),
-        max_temperature=300,
-        labels={"Comp 1": (3.6, 0, 0.4), "Comp 2": (8.4, 0, 0.4)},
-        elevation=15.0,
-        eye_y=-1.35,
-        center_z=0.2,
-    )
-    render(
-        smokeview,
-        runpy.run_path("plot_02_parsing_cfast_input_files.py")["updated_model"],
-        "smokeview-prisme-third-room",
-        time_shown=370,
-        temperature_slice=("Y", 3),
-        max_temperature=300,
-        labels={
-            "Comp 1": (3.6, 0, 0.4),
-            "Comp 2": (8.4, 0, 0.4),
-            "Comp 3": (13.4, 0, 0.4),
-        },
-        elevation=15.0,
-        eye_y=-1.35,
-        center_z=0.2,
-    )
+    apartment = runpy.run_path("plot_02_parsing_cfast_input_files.py")
+    for model, name in [
+        (apartment["model"], "smokeview-apartment"),
+        (apartment["sprinkler_model"], "smokeview-apartment-sprinkler"),
+    ]:
+        render(smokeview, model, name, time_shown=420, **APARTMENT_VIEW)
     render(
         smokeview,
         parse_cfast_file("data/cabinet_room.in"),

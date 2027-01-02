@@ -57,8 +57,39 @@ class Device(CFASTComponent):
         properties may be used here. There can be only one material per target.
         Required for target types only.
     surface_orientation : str, optional
-        Predefined surface orientation for targets. Alternative to specifying
-        normal vector directly.
+        Direction the target faces, instead of ``normal``.
+
+        .. list-table::
+           :header-rows: 1
+           :widths: 30 30 40
+
+           * - Value
+             - Normal vector
+             - Faces
+           * - ``"CEILING"``
+             - (0, 0, 1)
+             - Ceiling
+           * - ``"FLOOR"``
+             - (0, 0, -1)
+             - Floor
+           * - ``"FRONT WALL"``
+             - (1, 0, 0)
+             - Right wall
+           * - ``"BACK WALL"``
+             - (-1, 0, 0)
+             - Left wall
+           * - ``"LEFT WALL"``
+             - (0, -1, 0)
+             - Front wall
+           * - ``"RIGHT WALL"``
+             - (0, 1, 0)
+             - Rear wall
+
+        CFAST 7 turns the four walls by 90°, use ``normal`` to face one of them.
+        In CFAST 8, each value faces the wall it names.
+
+        The ``id`` of a :class:`Fire` is also accepted, the target then faces the base
+        of the fire.
     normal : tuple[float, float, float], optional
         Specifies a vector of unit length perpendicular to the exposed surface of
         the target. Format: (nx, ny, nz). For example, the vector (-1,0,0) indicates
