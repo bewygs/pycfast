@@ -69,7 +69,7 @@ napoleon_include_init_with_doc = True
 # List of patterns, relative to source directory, that match files and
 # directories to ignore when looking for source files.
 # This patterns also effect to html_static_path and html_extra_path
-exclude_patterns = ["_build", "Thumbs.db", ".DS_Store", "logos/lsapy/branding.md"]
+exclude_patterns = ["_build", "Thumbs.db", ".DS_Store"]
 
 # If true, '()' will be appended to :func: etc. cross-reference text.
 add_function_parentheses = False
@@ -121,11 +121,10 @@ html_theme_options = {
 html_sidebars = {
     "installation": [],
     "getting_started": [],
-    "examples/*": [],
     "contributing": [],
     "changelog": [],
     "acknowledgments": [],
-    "licence": [],
+    "license": [],
     "citation": [],
 }
 

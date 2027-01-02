@@ -48,7 +48,7 @@ def load_warehouse_alarms() -> pd.DataFrame:
 
     Returns
     -------
-    pd.DataFrame
+    :class:`pandas.DataFrame`
         One row per simulation, with the four inputs then the four activation times.
 
     Examples

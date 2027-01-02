@@ -10,28 +10,25 @@
 Welcome to the PyCFAST documentation
 ====================================
 
-PyCFAST is a Python interface for the |CFAST Page|_ fire simulation software,
-providing an easy-to-use Python programming interface for building and running fire
-scenarios. It allows researchers and engineers to automate CFAST runs, build and modify
-input files programmatically, execute simulations, and analyze results using the
-broader Python ecosystem.
+PyCFAST is a Python interface for |CFAST Page|_, the fire model developed by
+`NIST <https://www.nist.gov/>`_. It builds, edits and runs CFAST models from Python, and
+reads the results as pandas DataFrames.
 
 .. |CFAST Page| replace:: **Consolidated Fire and Smoke Transport (CFAST)**
 .. _CFAST Page: https://pages.nist.gov/cfast/
 
 
 Motivation
-==========
+----------
 
-CFAST is a long-established fire modeling software written in Fortran and traditionally
-run through its graphical interface (CEdit). This reliance on a GUI can make large
-parametric studies, automation, and reproducibility cumbersome.
+CFAST is a long-established fire model written in Fortran and traditionally run through
+its graphical interface, CEdit. This can make large parametric studies, automation and
+reproducibility difficult.
 
-PyCFAST was originally developed internally at `Orano <https://www.orano.group/>`_ to
-integrate CFAST with the Python scientific ecosystem (notably for the
-|scipy.optimize|_ module), and complements existing tools like |CData|_, or |RAVEN|_
-coupled with CFAST, by exposing every CFAST component programmatically. Below is a 
-diagram of how the components of PyCFAST interact with the CFAST model:
+PyCFAST was originally developed at `Orano <https://www.orano.group/>`_ to use CFAST
+with Python scientific libraries, notably |scipy.optimize|_. It complements existing tools
+like |CData|_, or |RAVEN|_ coupled with CFAST, by making every CFAST component available
+in Python. This diagram shows how the components of PyCFAST interact with CFAST:
 
 .. figure:: _static/images/pycfast-workflow.svg
    :align: center
@@ -45,21 +42,73 @@ assemble them into a :class:`~pycfast.CFASTModel`, and launch the simulation wit
 :func:`~pycfast.parsers.parse_cfast_file`.
 
 Quickstart
-==========
+----------
 
-Below is a minimal example to create a model, run it, and obtain results of the
-compartment as a pandas DataFrame:
+Install PyCFAST together with CFAST (see :doc:`Installation <installation>` for other options):
+
+.. code-block:: bash
+
+    pip install "pycfast[cfast]"
+
+Here is a small example of a 100 kW methane fire in a concrete room with an open door:
 
 .. code-block:: python
 
-    from pycfast import CFASTModel, Compartment, SimulationEnvironment
+    from pycfast import (
+        CFASTModel,
+        Compartment,
+        Fire,
+        Material,
+        SimulationEnvironment,
+        WallVent,
+    )
+
+    concrete = Material(
+        id="CONCRETE",
+        material="Concrete",
+        conductivity=1.75,  # W/(m·K)
+        density=2200,  # kg/m³
+        specific_heat=1.0,  # kJ/(kg·K)
+        thickness=0.15,  # m
+    )
+    room = Compartment(
+        id="ROOM1",
+        width=5.0,
+        depth=4.0,
+        height=2.7,
+        ceiling_mat_id="CONCRETE",
+        wall_mat_id="CONCRETE",
+        floor_mat_id="CONCRETE",
+    )
+    door = WallVent(
+        id="DOOR", comps_ids=("ROOM1", "OUTSIDE"), width=0.9, height=2.0, face="FRONT"
+    )
+    fire = Fire(
+        id="FIRE1",
+        comp_id="ROOM1",
+        fire_id="METHANE",
+        location=(2.5, 2.0),
+        data_table={
+            "TIME": [0, 60],  # s
+            "HRR": [0, 100],  # kW
+            "HEIGHT": 0.3,  # m
+            "AREA": 0.1,  # m²
+            "CO_YIELD": 0,
+            "SOOT_YIELD": 0,
+            "HCN_YIELD": 0,
+            "HCL_YIELD": 0,
+            "TRACE_YIELD": 0,
+        },
+    )
 
     model = CFASTModel(
         simulation_environment=SimulationEnvironment(title="My Simulation"),
-        compartments=[Compartment(id="ROOM1", width=5.0, depth=4.0, height=2.7)],
+        material_properties=[concrete],
+        compartments=[room],
+        wall_vents=[door],
+        fires=[fire],
         file_name="my_simulation.in",
     )
-
     results = model.run()
 
 :meth:`~pycfast.CFASTModel.run` returns a dictionary of pandas
@@ -70,15 +119,19 @@ compartment as a pandas DataFrame:
     >>> list(results)
     ['compartments', 'devices', 'masses', 'vents', 'walls', 'zone', 'diagnostics']
 
-    >>> results["compartments"]
-       Time   ULT_1  LLT_1  HGT_1  VOL_1  PRS_1  ...
-    0   0.0   20.00  20.00   5.00   0.01    0.0  ...
-    1   1.0   20.83  20.00   5.00   0.10    0.0  ...
+    >>> results["compartments"][["Time", "ULT_1", "LLT_1", "HGT_1"]].head()
+       Time    ULT_1    LLT_1    HGT_1
+    0   0.0  20.0000  20.0000  2.69973
+    1  15.0  28.4985  20.0947  2.33038
+    2  30.0  36.3112  20.4054  1.92045
+    3  45.0  45.5748  20.9551  1.61439
+    4  60.0  56.5236  21.6960  1.44293
 
+``ULT_1`` and ``LLT_1`` are the upper and lower layer temperatures (°C), and ``HGT_1``
+is the height of the layer interface (m).
 
-More details on how to use PyCFAST are available in the
-:doc:`Getting Started <getting_started>` guide or the :doc:`Examples <examples>`
-section, which includes more complex use cases.
+See the :doc:`Getting Started <getting_started>` guide for more details, or the
+:doc:`Examples <examples>` for more complex use cases.
 
 .. |scipy.optimize| replace:: ``scipy.optimize``
 .. _scipy.optimize: https://docs.scipy.org/doc/scipy/reference/optimize.html

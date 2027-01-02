@@ -1,10 +1,10 @@
 Installation
 ============
 
-PyCFAST requires **Python 3.11 or later** *and* a working installation of `CFAST <https://pages.nist.gov/cfast/>`_
-itself. It is tested against the verification and validation input files of CFAST **7.7.4** to **7.7.7**. Running
+PyCFAST requires **Python 3.11 or later** and a working installation of `CFAST <https://pages.nist.gov/cfast/>`_.
+It is tested against the verification and validation input files of CFAST 7.7.4 to 7.7.7. Running
 them through PyCFAST gives the same results as running them directly in CFAST. These tests check PyCFAST itself,
-not CFAST's fire physics. Versions below **7.7.4** might work but are not guaranteed to be fully compatible.
+not CFAST's fire physics. Versions below 7.7.4 might work but are not guaranteed to be fully compatible.
 
 .. list-table:: Compatibility between PyCFAST and CFAST versions
    :header-rows: 1
@@ -34,7 +34,7 @@ not CFAST's fire physics. Versions below **7.7.4** might work but are not guaran
 1. Set up a Python environment
 ------------------------------
 
-It is recommended to install PyCFAST inside a virtual environment. Create one with ``venv`` or ``conda``:
+We recommend installing PyCFAST in a virtual environment. Create one with ``venv`` or ``conda``:
 
 .. tab-set::
 
@@ -67,7 +67,7 @@ It is recommended to install PyCFAST inside a virtual environment. Create one wi
       :sync: conda
 
       `Miniforge <https://conda-forge.org/download/>`_ is the recommended way to install
-      ``conda``. Then open the terminal and create a new environment and activate it:
+      ``conda``. Then create a new environment from the terminal and activate it:
 
       .. code-block:: bash
 
@@ -138,7 +138,7 @@ then make sure ``cfast`` is available in your PATH.
       :sync: windows
 
       Download and run the official installer from the
-      `NIST CFAST downloads page <https://pages.nist.gov/cfast/downloads.html>`_ — older
+      `NIST CFAST downloads page <https://pages.nist.gov/cfast/downloads.html>`_. Older
       versions are available as ``.exe`` assets on the
       `CFAST releases page <https://github.com/firemodels/cfast/releases>`_.
       Open a command prompt and run ``cfast`` to verify that it is on your PATH.

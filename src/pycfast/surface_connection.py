@@ -91,6 +91,7 @@ class SurfaceConnection(CFASTComponent):
     -----
     For wall connections between compartments of different sizes, the fraction
     values must be calculated to ensure equal contact areas:
+
     - Connection 1→2: fraction = contact_area / total_wall_area_comp1
     - Connection 2→1: fraction = contact_area / total_wall_area_comp2
 

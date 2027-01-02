@@ -1,40 +1,14 @@
 Getting Started
 ===============
 
-PyCFAST allows you to create and manage CFAST fire simulation models entirely in Python. You can either build models from scratch or import existing CFAST input files.
+With PyCFAST, you can build CFAST models from scratch in Python or import existing CFAST input files.
 
 Creating a New Model
 ~~~~~~~~~~~~~~~~~~~~
 
-Minimal Example
-^^^^^^^^^^^^^^^
+This example uses two :class:`~pycfast.Compartment` connected by a :class:`~pycfast.WallVent` and a :class:`~pycfast.Fire` in the first room. A second :class:`~pycfast.WallVent` opens to the outside, and a :class:`~pycfast.Material` defines the room surfaces. Components reference each other by ID.
 
-This minimal model runs with just a title and one compartment with default values:
-
-.. code-block:: python
-
-    from pycfast import CFASTModel, Compartment, SimulationEnvironment
-
-    model = CFASTModel(
-        simulation_environment=SimulationEnvironment(title="My Simulation"),
-        compartments=[Compartment()],
-        # you can also add: fires, wall_vents, ceiling_floor_vents, mechanical_vents, material_properties
-        file_name="my_simulation.in",
-    )
-    model.save()
-
-You will obtain a ``my_simulation.in`` file saved in your working directory, which you can open to inspect the generated input file. This file can be run with CFAST or opened with CEdit to produce results. You can also run it (preferably) using the :meth:`~pycfast.CFASTModel.run` method, which returns a dictionary of pandas :class:`~pandas.DataFrame` for each output CSV file:
-
-.. code-block:: python
-
-    results = model.run()
-
-Complete Example
-^^^^^^^^^^^^^^^^
-
-To create a more complete model, we use two :class:`~pycfast.Compartment` connected by a :class:`~pycfast.WallVent` and a :class:`~pycfast.Fire` in the first room. A second :class:`~pycfast.WallVent` opens to the outside, and a :class:`~pycfast.Material` defines the room surfaces. Components reference each other with an ID to be able to connect them together.
-
-First import the necessary classes to define the components of the model:
+First, import the classes:
 
 .. code-block:: python
 
@@ -54,7 +28,7 @@ Define a concrete :class:`~pycfast.Material` for the ceilings, walls and floors:
         thickness=0.15,     # m
     )
 
-Connect two :class:`~pycfast.Compartment` together:
+Create two :class:`~pycfast.Compartment`, side by side:
 
 .. code-block:: python
 
@@ -72,6 +46,7 @@ Connect two :class:`~pycfast.Compartment` together:
         width=4.0,
         depth=4.0,
         height=2.7,
+        origin_x=5.0,  # next to ROOM1
         ceiling_mat_id="CONCRETE",
         wall_mat_id="CONCRETE",
         floor_mat_id="CONCRETE",
@@ -118,7 +93,7 @@ of time steps and the 9 columns are:
    * - 0
      - ``TIME``
      - s
-     - Simulation time
+     - Time from ignition
    * - 1
      - ``HRR``
      - kW
@@ -152,17 +127,21 @@ of time steps and the 9 columns are:
      - kg/kg
      - Trace species yield
 
-The data table can be a list of lists or a :class:`~numpy.ndarray` with the columns in the order above, or a :class:`~pandas.DataFrame` or a dictionary with the column names above, in any order:
+The data table can be a dictionary or a :class:`~pandas.DataFrame` with the column names above, or a list of lists or a :class:`~numpy.ndarray` with the columns in the order above. In a dictionary, a single number is used for all times:
 
 .. code-block:: python
 
-    fire_data = [
-        [0, 0, 0.5, 0.1, 0.01, 0.01, 0, 0, 0],      # t=0s, no heat release
-        [60, 100, 0.5, 0.5, 0.01, 0.01, 0, 0, 0],   # t=60s, 100 kW
-        [300, 500, 0.5, 1.0, 0.01, 0.01, 0, 0, 0],  # t=300s, 500 kW steady state
-        [600, 500, 0.5, 1.0, 0.01, 0.01, 0, 0, 0],  # t=600s, 500 kW start of decay
-        [1000, 0, 0.5, 1.0, 0.01, 0.01, 0, 0, 0],   # t=1000s, end of fire
-    ]
+    fire_data = {
+        "TIME": [0, 60, 300, 600, 1000],  # s
+        "HRR": [0, 100, 500, 500, 0],  # kW
+        "HEIGHT": 0.5,  # m
+        "AREA": [0.1, 0.5, 1.0, 1.0, 1.0],  # m²
+        "CO_YIELD": 0.01,
+        "SOOT_YIELD": 0.131,
+        "HCN_YIELD": 0,
+        "HCL_YIELD": 0,
+        "TRACE_YIELD": 0,
+    }
 
 Fire in the first room (references compartment ID and fire data table):
 
@@ -173,31 +152,39 @@ Fire in the first room (references compartment ID and fire data table):
         comp_id="ROOM1",
         fire_id="POLYURETHANE",
         location=(2.0, 2.0),
+        carbon=25,
+        hydrogen=42,
+        oxygen=6,
+        nitrogen=2,
+        heat_of_combustion=26200,  # kJ/kg
         data_table=fire_data
     )
 
-Then we can create the model with all the components and save it to a file:
+Then create the model with all the components and save it to a file:
 
 .. code-block:: python
 
     model = CFASTModel(
-        simulation_environment=SimulationEnvironment(title="Two-Room Fire"),
+        simulation_environment=SimulationEnvironment(
+            title="My Simulation", time_simulation=1200
+        ),
         material_properties=[concrete],
         compartments=[room1, room2],
         wall_vents=[wall_vent, outside_vent],
         fires=[fire],
-        file_name="two_room_fire.in",
+        file_name="my_simulation.in",
     )
     model.save()
+
+This writes ``my_simulation.in`` in your working directory. You can open it with CEdit, or run it from Python as shown in `Running Simulations`_.
 
 Other components (:class:`~pycfast.CeilingFloorVent`, :class:`~pycfast.Device`, :class:`~pycfast.MechanicalVent`) follow the same pattern and are documented in the :doc:`API reference <api/index>`.
 
 Importing Existing Models
 ~~~~~~~~~~~~~~~~~~~~~~~~~
 
-You can easily import and work with existing CFAST input files with the :func:`~pycfast.parsers.parse_cfast_file`
-function. This will parse the input file and create a :class:`~pycfast.CFASTModel` object that you can modify and
-run directly from Python:
+Use :func:`~pycfast.parsers.parse_cfast_file` to read an existing CFAST input file. It returns a
+:class:`~pycfast.CFASTModel` that you can modify and run from Python:
 
 .. code-block:: python
 
@@ -208,22 +195,22 @@ run directly from Python:
 Running Simulations
 ~~~~~~~~~~~~~~~~~~~
 
-Once your model is ready, you can inspect the model with the :meth:`~pycfast.CFASTModel.summary` method to get an overview of the components and their parameters:
+Once your model is ready, print an overview of its components and their parameters with :meth:`~pycfast.CFASTModel.summary`:
 
 .. code-block:: python
 
     model.summary()
 
 
-Then you can run the simulation with the :meth:`~pycfast.CFASTModel.run` method, which
-runs CFAST on the generated inputfile and returns a dictionary of
-:class:`~pandas.DataFrame` for each output CSV file:
+Then run the simulation with :meth:`~pycfast.CFASTModel.run`. It writes the input file,
+runs CFAST and returns a dictionary with one :class:`~pandas.DataFrame` per output CSV
+file:
 
 .. code-block:: python
 
     results = model.run()
 
-Each key corresponds to an output CSV file generated by CFAST:
+The keys are:
 
 .. list-table::
    :header-rows: 1
@@ -282,7 +269,7 @@ The DataFrames do not include units. The table below gives them for the most com
 
 The other outputs are described in the "Spreadsheet Output" section of the `CFAST User's Guide <https://github.com/firemodels/cfast/releases/download/CFAST-7.7.7/CFAST_Users_Guide.pdf>`_.
 
-Results can then be analyzed directly as :class:`~pandas.DataFrame` objects:
+You can then analyze the results as :class:`~pandas.DataFrame` objects:
 
 .. code-block:: python
 
@@ -292,7 +279,7 @@ Results can then be analyzed directly as :class:`~pandas.DataFrame` objects:
 Modifying Models
 ~~~~~~~~~~~~~~~~
 
-PyCFAST provides flexible methods to modify your models dynamically.
+The methods below return a new model and leave the original unchanged.
 
 You can add new components with the :meth:`~pycfast.CFASTModel.add` method:
 
@@ -308,13 +295,11 @@ Or you can update existing components (by index or ID) with the
 
     model = model.update_fire_params(fire="FIRE1", heat_of_combustion=20000)
 
-These methods allow you to perform parametric studies and provide smooth integration with the broader Python ecosystem.
+Call these methods and :meth:`~pycfast.CFASTModel.run` in a loop to run a parametric study.
 
 Next Steps
 ~~~~~~~~~~
 
-This quick guide covers the fundamental concepts of PyCFAST to help you start building and running fire simulations effectively.
+The :doc:`API reference <api/index>` documents all the classes, methods and parameters.
 
-For comprehensive documentation of all available classes, methods, and their parameters, explore the :doc:`API reference <api/index>`.
-
-To see PyCFAST in different contexts, check out the practical :doc:`examples` that demonstrate real-world applications you can adapt for your specific needs.
+The :doc:`examples` show PyCFAST in different contexts, and you can adapt them to your needs.
