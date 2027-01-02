@@ -1,7 +1,7 @@
 [project]
 name = "pycfast"
 dynamic = ["version"]
-description = "Python interface for building, running, and analyzing CFAST fire simulation models"
+description = "Python interface for building, running, and analyzing fire simulations with CFAST, the NIST fire model"
 readme = "README.md"
 requires-python = ">=3.11"
 license = { file = "LICENSE" }

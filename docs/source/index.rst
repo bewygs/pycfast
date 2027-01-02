@@ -4,7 +4,7 @@
    contain the root `toctree` directive.
 
 .. meta::
-   :description: PyCFAST is a Python interface for building, running, and analyzing CFAST fire simulation models.
+   :description: PyCFAST is a Python interface for building, running, and analyzing fire simulations with CFAST, the NIST fire model.
 
 
 Welcome to the PyCFAST documentation
