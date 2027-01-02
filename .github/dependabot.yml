@@ -8,6 +8,12 @@ updates:
     cooldown:
       default-days: 7
     open-pull-requests-limit: 5
+    # Python versions before 3.15 stay on pandas 2 (see pyproject.toml)
+    ignore:
+      - dependency-name: "pandas"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "pandas-stubs"
+        update-types: ["version-update:semver-major"]
     groups:
       python-minor-patch:
         patterns:
