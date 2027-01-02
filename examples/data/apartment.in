@@ -1,0 +1,41 @@
+&HEAD VERSION = 7700 TITLE = 'Kitchen fire in an apartment' /
+
+!! Scenario Configuration
+&TIME SIMULATION = 600 PRINT = 600 SMOKEVIEW = 10 SPREADSHEET = 10 /
+&INIT PRESSURE = 101325 RELATIVE_HUMIDITY = 50 INTERIOR_TEMPERATURE = 20 EXTERIOR_TEMPERATURE = 20 /
+
+!! Material Properties
+&MATL ID = 'GYPSUM' MATERIAL = 'Gypsum Board' CONDUCTIVITY = 0.16 DENSITY = 480 SPECIFIC_HEAT = 1 THICKNESS = 0.025 EMISSIVITY = 0.9 /
+&MATL ID = 'CONCRETE' MATERIAL = 'Concrete' CONDUCTIVITY = 1.6 DENSITY = 2400 SPECIFIC_HEAT = 0.75 THICKNESS = 0.15 EMISSIVITY = 0.94 /
+
+!! Compartments
+&COMP ID = 'Kitchen' DEPTH = 2.4 HEIGHT = 2.4 WIDTH = 3.6
+      CEILING_MATL_ID = 'GYPSUM' CEILING_THICKNESS = 0.025 WALL_MATL_ID = 'GYPSUM' WALL_THICKNESS = 0.025 FLOOR_MATL_ID = 'CONCRETE' FLOOR_THICKNESS = 0.15
+      ORIGIN = 0, 0.6, 0 GRID = 50, 50, 50 /
+&COMP ID = 'Hallway' DEPTH = 1.2 HEIGHT = 2.4 WIDTH = 4
+      CEILING_MATL_ID = 'GYPSUM' CEILING_THICKNESS = 0.025 WALL_MATL_ID = 'GYPSUM' WALL_THICKNESS = 0.025 FLOOR_MATL_ID = 'CONCRETE' FLOOR_THICKNESS = 0.15
+      ORIGIN = 3.6, 1.2, 0 GRID = 50, 50, 50 /
+&COMP ID = 'Bedroom' DEPTH = 3.6 HEIGHT = 2.4 WIDTH = 4.8
+      CEILING_MATL_ID = 'GYPSUM' CEILING_THICKNESS = 0.025 WALL_MATL_ID = 'GYPSUM' WALL_THICKNESS = 0.025 FLOOR_MATL_ID = 'CONCRETE' FLOOR_THICKNESS = 0.15
+      ORIGIN = 7.6, 0, 0 GRID = 50, 50, 50 /
+
+!! Wall Vents
+&VENT TYPE = 'WALL' ID = 'Kitchen door' COMP_IDS = 'Kitchen', 'Hallway' BOTTOM = 0 HEIGHT = 2.05 WIDTH = 0.9 FACE = 'RIGHT' OFFSET = 0.75 /
+&VENT TYPE = 'WALL' ID = 'Bedroom door' COMP_IDS = 'Hallway', 'Bedroom' BOTTOM = 0 HEIGHT = 2.05 WIDTH = 0.9 FACE = 'RIGHT' OFFSET = 0.15 /
+!! The kitchen window is open: without it, the fire would run out of oxygen
+&VENT TYPE = 'WALL' ID = 'Kitchen window' COMP_IDS = 'Kitchen', 'OUTSIDE' BOTTOM = 1.2 HEIGHT = 0.85 WIDTH = 1.4 FACE = 'REAR' OFFSET = 1.1 /
+
+!! Fires
+!! A gas burner in the middle of the kitchen stands for the stove. It grows as a medium t-squared fire, up to 250 kW
+&FIRE ID = 'Stove' COMP_ID = 'Kitchen' FIRE_ID = 'Stove_Fire' LOCATION = 1.8, 1.2 /
+&CHEM ID = 'Stove_Fire' CARBON = 1 CHLORINE = 0 HYDROGEN = 4 NITROGEN = 0 OXYGEN = 0 HEAT_OF_COMBUSTION = 50000 RADIATIVE_FRACTION = 0.2 /
+&TABL ID = 'Stove_Fire' LABELS = 'TIME', 'HRR', 'HEIGHT', 'AREA', 'CO_YIELD', 'SOOT_YIELD', 'HCN_YIELD', 'HCL_YIELD', 'TRACE_YIELD' /
+&TABL ID = 'Stove_Fire' DATA = 0, 0, 0.6, 0.36, 0, 0.001, 0, 0, 0 /
+&TABL ID = 'Stove_Fire' DATA = 30, 11, 0.6, 0.36, 0, 0.001, 0, 0, 0 /
+&TABL ID = 'Stove_Fire' DATA = 60, 42, 0.6, 0.36, 0, 0.001, 0, 0, 0 /
+&TABL ID = 'Stove_Fire' DATA = 90, 95, 0.6, 0.36, 0, 0.001, 0, 0, 0 /
+&TABL ID = 'Stove_Fire' DATA = 120, 169, 0.6, 0.36, 0, 0.001, 0, 0, 0 /
+&TABL ID = 'Stove_Fire' DATA = 146, 250, 0.6, 0.36, 0, 0.001, 0, 0, 0 /
+&TABL ID = 'Stove_Fire' DATA = 600, 250, 0.6, 0.36, 0, 0.001, 0, 0, 0 /
+
+&TAIL /

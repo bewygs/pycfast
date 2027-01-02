@@ -15,6 +15,12 @@
 
 **PyCFAST** is a Python interface for [**CFAST**](https://pages.nist.gov/cfast/) (Consolidated Fire and Smoke Transport), the fire model developed by [NIST](https://www.nist.gov/). It builds, edits and runs CFAST models from Python, and reads the results as pandas DataFrames. You can automate work that would take too long by hand in CEdit, the CFAST graphical interface, such as parametric studies, sensitivity analyses, data generation or optimization.
 
+<p align="center">
+  <img src="https://raw.githubusercontent.com/bewygs/pycfast/main/docs/source/_static/images/pycfast-smokeview.gif" alt="Python code that runs a kitchen fire in an apartment, then adds a sprinkler, with an animation of the gas temperature in each simulation below. After 7 minutes, the kitchen is at 248 °C without the sprinkler and at 68 °C with it." width="100%">
+  <br>
+  <em>The same kitchen fire over 7 minutes, without and with a sprinkler. Edited and run with PyCFAST, shown in Smokeview.</em>
+</p>
+
 ## Example Usage
 
 Install PyCFAST together with CFAST (see [Installation](#installation) for other options):
@@ -116,34 +122,6 @@ model.view_cfast_input_file()  # view the generated input file
 
 See the [examples](https://pycfast.org/stable/examples.html) for more use cases.
 
-## From CEdit GUI to Python
-
-Each tab of CEdit has its Python equivalent. For example, a compartment:
-
-<table>
-<tr>
-<td align="center"><strong>CEdit (GUI)</strong></td>
-<td align="center"><strong>PyCFAST (Python)</strong></td>
-</tr>
-<tr>
-<td><img src="docs/source/_static/images/cedit-compartments-tab.png" alt="CEdit Compartment Tab" width="400"></td>
-<td>
-
-```python
-from pycfast import Compartment
-
-room = Compartment(
-    id="Comp 1",
-    width=3.6,
-    depth=2.4,
-    height=2.4,
-)
-```
-
-</td>
-</tr>
-</table>
-
 ## Installation
 
 PyCFAST requires **Python 3.11 or later** and a working installation of **[CFAST](https://pages.nist.gov/cfast/)**. It is tested against the [verification](https://github.com/bewygs/pycfast/tree/main/tests/verification_tests) and [validation](https://github.com/bewygs/pycfast/tree/main/tests/validation_tests) input files of CFAST 7.7.4 to 7.7.7. Running them through PyCFAST gives the same results as running them directly in CFAST. These tests check PyCFAST itself, not CFAST's fire physics. Versions below 7.7.4 might work but are not guaranteed to be fully compatible.
@@ -186,64 +164,14 @@ cd pycfast
 python -m pip install .
 ```
 
-### CFAST Installation
+### CFAST
 
-Skip this step if you installed the `cfast` extra.
+The `cfast` extra above installs CFAST. Without it, install CFAST yourself:
 
-CFAST is developed and distributed by NIST, independently of PyCFAST. Follow the steps for your platform below, then make sure `cfast` is available in your PATH.
+- **Windows**: run the official installer from the [NIST CFAST downloads page](https://pages.nist.gov/cfast/downloads.html).
+- **Linux / macOS**: NIST does not publish binaries, so compile CFAST with `gfortran`. The [installation guide](https://pycfast.org/stable/installation.html) gives the commands.
 
-- **Windows**: download and run the official installer from the [NIST CFAST downloads page](https://pages.nist.gov/cfast/downloads.html). Older versions are available as `.exe` assets on the [CFAST releases page](https://github.com/firemodels/cfast/releases).
-
-- **Linux / macOS**: NIST does not publish pre-built binaries for these platforms, so CFAST must be compiled from source with a Fortran compiler (`gfortran`). See the [Compiling CFAST wiki page](https://github.com/firemodels/cfast/wiki/Compiling-CFAST) for full details:
-
-    ```bash
-    # 1. Install a Fortran compiler
-    sudo apt-get install gfortran        # Debian/Ubuntu
-    # sudo dnf install gcc-gfortran      # Fedora/RHEL
-    # brew install gcc                   # macOS
-
-    # 2. Clone the CFAST source, pinned to the release tag you want (e.g. CFAST-7.7.7)
-    git clone --depth 1 --branch <CFAST_TAG> https://github.com/firemodels/cfast.git
-    cd cfast/Build/CFAST/gnu_linux       # macOS: cd cfast/Build/CFAST/gnu_osx
-
-    # 3. Build the executable
-    chmod +x make_cfast.sh
-    ./make_cfast.sh
-
-    # 4. Install it on your PATH
-    sudo cp cfast7_linux /usr/local/bin/cfast   # macOS: cfast7_osx instead of cfast7_linux
-    sudo chmod +x /usr/local/bin/cfast
-    ```
-
-    Notes:
-    - CFAST 7.7.5 or later is required on Linux, 7.7.6 or later on macOS.
-    - If the build fails, the compiler and flags for each platform target are defined in `Build/CFAST/makefile`. Adjust them there to match your machine.
-
-### Configuring the CFAST Executable
-
-If CFAST is installed in a non-standard location, set its path in one of these ways:
-
-- With the `CFAST` environment variable:
-
-    ```bash
-    export CFAST="/path/to/your/cfast/executable"  # Linux/MacOS
-    set "CFAST=C:\path\to\your\cfast\executable"  # Windows (cmd)
-    $env:CFAST="C:\path\to\your\cfast\executable"  # Windows (PowerShell)
-    ```
-
-- From Python:
-
-    ```python
-    from pycfast import CFASTModel
-
-    # set custom CFAST executable path via environment variable
-    import os
-
-    os.environ["CFAST"] = "/path/to/your/cfast/executable"
-
-    # Or directly when defining CFASTModel
-    model = CFASTModel(..., cfast_exe="/path/to/your/cfast/executable")
-    ```
+PyCFAST then uses the `cfast` command found in your PATH. To use another executable, set the `CFAST` environment variable or pass `cfast_exe` to `CFASTModel`.
 
 ## Documentation
 
