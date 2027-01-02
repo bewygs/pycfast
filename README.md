@@ -18,7 +18,7 @@
 <p align="center">
   <img src="https://raw.githubusercontent.com/bewygs/pycfast/main/docs/source/_static/images/pycfast-smokeview.gif" alt="Python code that runs a kitchen fire in an apartment, then adds a sprinkler, with an animation of the gas temperature in each simulation below. After 7 minutes, the kitchen is at 248 °C without the sprinkler and at 68 °C with it." width="100%">
   <br>
-  <em>The same kitchen fire over 7 minutes, without and with a sprinkler. Edited and run with PyCFAST, shown in Smokeview.</em>
+  <em>A CFAST model edited and run with PyCFAST, shown in Smokeview.</em>
 </p>
 
 ## Example Usage
