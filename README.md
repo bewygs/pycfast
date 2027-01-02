@@ -102,8 +102,6 @@ results["compartments"][["Time", "ULT_1", "LLT_1", "HGT_1"]].head()
 # 4  60.0  56.5236  21.6960  1.44293
 ```
 
-`ULT_1` and `LLT_1` are the upper and lower layer temperatures (°C), and `HGT_1` is the height of the layer interface (m).
-
 You can also start from an existing CFAST input file:
 
 ```python
