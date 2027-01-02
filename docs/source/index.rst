@@ -111,8 +111,8 @@ Here is a small example of a 100 kW methane fire in a concrete room with an open
     )
     results = model.run()
 
-:meth:`~pycfast.CFASTModel.run` returns a dictionary of pandas
-:class:`~pandas.DataFrame`, one per output CSV file:
+``results`` is a dictionary with one pandas :class:`~pandas.DataFrame` per CSV file
+written by CFAST:
 
 .. code-block:: pycon
 
@@ -126,9 +126,6 @@ Here is a small example of a 100 kW methane fire in a concrete room with an open
     2  30.0  36.3112  20.4054  1.92045
     3  45.0  45.5748  20.9551  1.61439
     4  60.0  56.5236  21.6960  1.44293
-
-``ULT_1`` and ``LLT_1`` are the upper and lower layer temperatures (°C), and ``HGT_1``
-is the height of the layer interface (m).
 
 See the :doc:`Getting Started <getting_started>` guide for more details, or the
 :doc:`Examples <examples>` for more complex use cases.

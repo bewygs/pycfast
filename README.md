@@ -90,9 +90,12 @@ model = CFASTModel(
 results = model.run()
 ```
 
-`results` is a dict of pandas DataFrames. Available keys: `compartments`, `devices`, `masses`, `vents`, `walls`, `zone`, `diagnostics`.
+`results` is a dictionary with one pandas DataFrame per CSV file written by CFAST:
 
 ```python
+list(results)
+# ['compartments', 'devices', 'masses', 'vents', 'walls', 'zone', 'diagnostics']
+
 results["compartments"][["Time", "ULT_1", "LLT_1", "HGT_1"]].head()
 #    Time    ULT_1    LLT_1    HGT_1
 # 0   0.0  20.0000  20.0000  2.69973
